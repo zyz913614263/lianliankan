@@ -6,6 +6,7 @@
   "scripts": {
     "start": "vite",
     "dev": "vite dev --port 8788",
+    "build:minigame": "vite build --config vite.minigame.config.ts",
     "build": "tsc --noEmit --project tsconfig.web.json && vite build",
     "build:itch": "tsc --noEmit --project tsconfig.web.json && VITE_ITCH_IO=true vite build",
     "tsc": "tsc --noEmit --project tsconfig.web.json",

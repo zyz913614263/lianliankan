@@ -44,7 +44,7 @@ export const zh = {
     title: "设置",
     soundVolume: "音效音量",
     musicVolume: "音乐音量",
-    restart: "重新开始游戏",
+    restart: "重开",
     restartRun: "重开冒险",
     newRun: "新的冒险",
     goBack: "返回首页",

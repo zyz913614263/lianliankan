@@ -238,6 +238,14 @@ function generateRound(id: number, run: RunState): Round {
   return round
 }
 
+export function getRoundFor(run: RunState) {
+  return generateRound(run.round, run)
+}
+
+export function getRunLevels(runId: string) {
+  return getLevels(runId)
+}
+
 export function calculateIncome(run: RunState) {
   return Math.round(4 * Math.sqrt(run.round))
 }
