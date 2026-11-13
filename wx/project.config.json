@@ -1,13 +1,8 @@
 {
-  "description": "Whatajong 微信小游戏",
+  "description": "消除屋 微信小游戏",
   "packOptions": {
     "ignore": [],
-    "include": [
-      {
-        "type": "file",
-        "value": "fonts/BraveGates.ttf"
-      }
-    ]
+    "include": []
   },
   "setting": {
     "urlCheck": false,

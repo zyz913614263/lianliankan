@@ -66,12 +66,42 @@ if (g) {
   }
   g.window = g;
   g.globalThis = g;
+  if (typeof g.queueMicrotask !== "function") {
+    g.queueMicrotask = function(callback) {
+      if (typeof Promise === "function") {
+        Promise.resolve().then(callback).catch(function(error) {
+          setTimeout(function() {
+            throw error;
+          }, 0);
+        });
+        return;
+      }
+      setTimeout(callback, 0);
+    };
+  }
+  if (!g.performance || typeof g.performance.now !== "function") {
+    var performanceOrigin = Date.now();
+    g.performance = {
+      now: function() {
+        return Date.now() - performanceOrigin;
+      },
+      timeOrigin: performanceOrigin
+    };
+  }
   var localStorage = g.localStorage;
   var document = g.document;
+  var queueMicrotask = g.queueMicrotask;
+  var performance = g.performance;
 }
 (function() {
   "use strict";
   var _map, _keyTriggers, _valueTriggers, _triggers;
+  function assetUrl(path) {
+    const codes = [112, 97, 99, 107, 97, 103, 101, 45, 97, 115, 115, 101, 116, 115];
+    let root = "";
+    for (let i2 = 0; i2 < codes.length; i2++) root += String.fromCharCode(codes[i2]);
+    return root + "/" + path;
+  }
   const en$1 = {
     layout: {
       rotate: "Please rotate your device to play on your phone"
@@ -188,7 +218,7 @@ if (g) {
         upgrade: "upgrade",
         materials: "materials"
       },
-      tiles1: "To win a round of <span class={{crackClass}}>Whatajong</span>, clear all the tiles and sc‌ore at least the required number of points for that round.",
+      tiles1: "To win a round of <span class={{crackClass}}>消除屋</span>, clear all the tiles and sc‌ore at least the required number of points for that round.",
       tiles2: "To clear tiles, match a pair of identical ones.",
       tiles3: "Each tile must be free on at least one side (left or right) and have no tile on top.",
       tiles4: "When clearing a pair of tiles, you sc‌ore points.",
@@ -449,7 +479,7 @@ if (g) {
         upgrade: "mejorar tienda",
         materials: "materiales"
       },
-      tiles1: "Para ganar una ronda de <span class='{{crackClass}}'>Whatajong</span> tienes que despejar todas las fichas del tablero.",
+      tiles1: "Para ganar una ronda de <span class='{{crackClass}}'>消除屋</span> tienes que despejar todas las fichas del tablero.",
       tiles2: "Para despejar fichas, necesitas emparejar dos fichas idénticas.",
       tiles3: "Una ficha se puede seleccionar si no tiene otra ficha encima y al menos uno de sus lados (izquierdo o derecho) está libre.",
       tiles4: "Al despejar un par de fichas, ganas puntos.",
@@ -716,7 +746,7 @@ if (g) {
         upgrade: "升级",
         materials: "材质"
       },
-      tiles1: "要赢下一关 <span class={{crackClass}}>Whatajong</span>，需要清空所有牌，并且分数至少达到本关要求。",
+      tiles1: "要赢下一关 <span class={{crackClass}}>消除屋</span>，需要清空所有牌，并且分数至少达到本关要求。",
       tiles2: "消除牌时，配对两张相同的牌。",
       tiles3: "每张牌至少有一侧（左或右）空着，并且上面没有压着别的牌。",
       tiles4: "消除一对牌时，你会获得分数。",
@@ -874,26 +904,112 @@ if (g) {
     readMusicVolume = music;
     syncMusicVolume();
   }
+  const SOUND_TRACKS = [
+    "click",
+    "click2",
+    "clack",
+    "ding",
+    "coin",
+    "coin2",
+    "dragon",
+    "gong",
+    "gong2",
+    "wind",
+    "shake",
+    "earthquake",
+    "great",
+    "grunt",
+    "screech",
+    "nice",
+    "super",
+    "awesome",
+    "amazing",
+    "unreal",
+    "fantastic",
+    "legendary",
+    "alarm1",
+    "alarm2",
+    "alarm3",
+    "phoenix",
+    "mutation",
+    "thunder",
+    "freeze",
+    "joker",
+    "dice",
+    "gemstone",
+    "end_phoenix",
+    "end_dragon",
+    "tiles",
+    "reward",
+    "won",
+    "lost",
+    "frog",
+    "lotus",
+    "sparrow"
+  ];
+  let webAudio;
+  const buffers = /* @__PURE__ */ new Map();
+  const inners = /* @__PURE__ */ new Map();
+  function audioContext() {
+    if (webAudio) return webAudio;
+    const factory = wx.createWebAudioContext;
+    if (!factory) return void 0;
+    webAudio = factory();
+    return webAudio;
+  }
+  function preloadSounds() {
+    if (typeof wx === "undefined") return;
+    const ctx2 = audioContext();
+    if (!ctx2) return;
+    const fs2 = wx.getFileSystemManager();
+    for (const track of SOUND_TRACKS) {
+      fs2.readFile({
+        filePath: assetUrl("sounds/" + track + ".mp3"),
+        success(res) {
+          ctx2.decodeAudioData(res.data, (buffer) => {
+            buffers.set(track, buffer);
+          });
+        }
+      });
+    }
+  }
   function play(track) {
+    var _a;
     if (typeof wx === "undefined") return;
     const volume = soundVolume();
     if (volume <= 0) return;
-    const ctx2 = wx.createInnerAudioContext();
-    ctx2.src = `package-assets/sounds/${track}.mp3`;
-    ctx2.volume = volume;
-    ctx2.play();
-    ctx2.onEnded(() => {
-      ctx2.destroy();
-    });
-    ctx2.onError(() => {
-      ctx2.destroy();
-    });
+    const ctx2 = audioContext();
+    const buffer = buffers.get(track);
+    if (ctx2 && buffer) {
+      if (ctx2.state === "suspended") (_a = ctx2.resume) == null ? void 0 : _a.call(ctx2);
+      const source = ctx2.createBufferSource();
+      const gain = ctx2.createGain();
+      source.buffer = buffer;
+      gain.gain.value = volume;
+      source.connect(gain);
+      gain.connect(ctx2.destination);
+      source.start(0);
+      return;
+    }
+    let inner = inners.get(track);
+    if (!inner) {
+      inner = wx.createInnerAudioContext();
+      inner.src = assetUrl("sounds/" + track + ".mp3");
+      inner.obeyMuteSwitch = false;
+      inners.set(track, inner);
+    }
+    inner.volume = volume;
+    try {
+      inner.seek(0);
+    } catch (e2) {
+    }
+    inner.play();
   }
   function playMusic(song) {
     if (typeof wx === "undefined") return;
     if (!musicCtx) {
       musicCtx = wx.createInnerAudioContext();
-      musicCtx.src = "package-assets/music/sprite.mp3";
+      musicCtx.src = assetUrl("music/sprite.mp3");
       musicCtx.onTimeUpdate(() => {
         if (!musicCtx || !currentSong) return;
         const clip2 = MUSIC[currentSong];
@@ -7673,6 +7789,14 @@ if (g) {
       10: "#120e05"
     }
   };
+  function hueFromColor(color2) {
+    return {
+      r: "crack",
+      g: "bam",
+      b: "dot",
+      k: "black"
+    }[color2];
+  }
   function hueFromMaterial(material) {
     return {
       bone: "bone",
@@ -7696,6 +7820,12 @@ if (g) {
   const color = flatten;
   function colorize(hue, shade) {
     return `${hue}${shade}`;
+  }
+  function alpha(colorName, alpha2) {
+    const r2 = Number.parseInt(colorName.slice(1, 3), 16);
+    const g3 = Number.parseInt(colorName.slice(3, 5), 16);
+    const b2 = Number.parseInt(colorName.slice(5, 7), 16);
+    return `rgba(${r2}, ${g3}, ${b2}, ${alpha2})`;
   }
   function getHueColor(hue) {
     return (shade) => color[colorize(hue, shade)];
@@ -8172,6 +8302,240 @@ if (g) {
       tutorialStep: id === `${TUTORIAL_SEED}-1` ? 1 : void 0
     };
   }
+  const SANDBOXES = {
+    wind: {
+      tiles: [
+        { cardId: "dot1", x: 0, y: 0, z: 0 },
+        { cardId: "winde", x: 2, y: 0, z: 0 },
+        { cardId: "winde", x: 0, y: 2, z: 0 },
+        { cardId: "winde", x: 2, y: 2, z: 0 },
+        { cardId: "windn", x: 4, y: 2, z: 0 },
+        { cardId: "winde", x: 2, y: 0, z: 1 },
+        { cardId: "dot1", x: 0, y: 2, z: 1 },
+        { cardId: "windn", x: 2, y: 2, z: 1 }
+      ],
+      points: 20
+    },
+    dragon: {
+      tiles: [
+        { cardId: "dot1", x: 0, y: 0, z: 0 },
+        { cardId: "crack1", x: 2, y: 0, z: 0 },
+        { cardId: "crack1", x: 4, y: 0, z: 0 },
+        { cardId: "dragonr", x: 6, y: 0, z: 0 },
+        { cardId: "crack2", x: 0, y: 2, z: 0 },
+        { cardId: "crack2", x: 2, y: 2, z: 0 },
+        { cardId: "dot1", x: 4, y: 2, z: 0 },
+        { cardId: "bam3", x: 6, y: 2, z: 0 },
+        { cardId: "crack7", x: 2, y: 0, z: 1 },
+        { cardId: "crack7", x: 4, y: 0, z: 1 },
+        { cardId: "bam3", x: 0, y: 2, z: 1 },
+        { cardId: "dragonr", x: 2, y: 2, z: 1 }
+      ],
+      points: 26
+    },
+    rabbit: {
+      tiles: [
+        { cardId: "dot1", x: 0, y: 0, z: 0 },
+        { cardId: "rabbitg", x: 2, y: 0, z: 0 },
+        { cardId: "winds", x: 4, y: 0, z: 0 },
+        { cardId: "dot1", x: 6, y: 0, z: 0 },
+        { cardId: "rabbitb", x: 0, y: 2, z: 0 },
+        { cardId: "rabbitr", x: 2, y: 2, z: 0 },
+        { cardId: "rabbitg", x: 4, y: 2, z: 0 },
+        { cardId: "rabbitb", x: 6, y: 2, z: 0 },
+        { cardId: "rabbitr", x: 2, y: 0, z: 1 },
+        { cardId: "dot1", x: 6, y: 0, z: 1 },
+        { cardId: "winds", x: 4, y: 2, z: 1 },
+        { cardId: "dot1", x: 0, y: 2, z: 1 }
+      ],
+      points: 22
+    },
+    sparrow: {
+      tiles: [
+        { cardId: "dot1", x: 0, y: 0, z: 0 },
+        { cardId: "dot1", x: 2, y: 0, z: 0 },
+        { cardId: "sparrowb", x: 4, y: 0, z: 0 },
+        { cardId: "sparrowb", x: 6, y: 0, z: 0 },
+        { cardId: "sparrowg", x: 0, y: 2, z: 0 },
+        { cardId: "sparrowb", x: 2, y: 2, z: 0 },
+        { cardId: "bam3", x: 4, y: 2, z: 0 },
+        { cardId: "winds", x: 6, y: 2, z: 0 },
+        { cardId: "sparrowg", x: 0, y: 0, z: 1 },
+        { cardId: "sparrowb", x: 2, y: 0, z: 1 },
+        { cardId: "bam3", x: 4, y: 0, z: 1 },
+        { cardId: "winds", x: 6, y: 0, z: 1 },
+        { cardId: "bam8", x: 2, y: 2, z: 1 },
+        { cardId: "bam8", x: 4, y: 2, z: 1 }
+      ],
+      points: 24
+    },
+    frog: {
+      tiles: [
+        { cardId: "bam1", x: 0, y: 0, z: 0 },
+        { cardId: "dot7", x: 2, y: 0, z: 0 },
+        { cardId: "dot7", x: 4, y: 0, z: 0 },
+        { cardId: "crack2", x: 6, y: 0, z: 0 },
+        { cardId: "frogr", x: 0, y: 2, z: 0 },
+        { cardId: "frogg", x: 2, y: 2, z: 0 },
+        { cardId: "bam1", x: 4, y: 2, z: 0 },
+        { cardId: "crack2", x: 6, y: 2, z: 0 },
+        { cardId: "winds", x: 0, y: 0, z: 1 },
+        { cardId: "frogg", x: 2, y: 0, z: 1 },
+        { cardId: "winds", x: 4, y: 0, z: 1 },
+        { cardId: "frogr", x: 0, y: 2, z: 1 }
+      ],
+      points: 20
+    },
+    lotus: {
+      tiles: [
+        { cardId: "crack1", x: 0, y: 0, z: 0 },
+        { cardId: "dot1", x: 2, y: 0, z: 0 },
+        { cardId: "bam1", x: 4, y: 0, z: 0 },
+        { cardId: "crack1", x: 6, y: 0, z: 0 },
+        { cardId: "windn", x: 0, y: 2, z: 0 },
+        { cardId: "lotusg", x: 2, y: 2, z: 0 },
+        { cardId: "lotusg", x: 6, y: 2, z: 0 },
+        { cardId: "bam1", x: 0, y: 0, z: 1 },
+        { cardId: "windn", x: 4, y: 0, z: 1 },
+        { cardId: "dot1", x: 2, y: 2, z: 1 }
+      ],
+      points: 16
+    },
+    shadow: {
+      tiles: [
+        { cardId: "shadowb", x: 0, y: 0, z: 0 },
+        { cardId: "dot2", x: 2, y: 0, z: 0 },
+        { cardId: "dot2", x: 4, y: 0, z: 0 },
+        { cardId: "shadowb", x: 6, y: 0, z: 0 },
+        { cardId: "lotusb", x: 0, y: 2, z: 0 },
+        { cardId: "lotusb", x: 2, y: 2, z: 0 },
+        { cardId: "dragonb", x: 4, y: 2, z: 0 },
+        { cardId: "windn", x: 6, y: 2, z: 0 },
+        { cardId: "windn", x: 4, y: 0, z: 1 },
+        { cardId: "frogb", x: 6, y: 0, z: 1 },
+        { cardId: "frogb", x: 4, y: 2, z: 1 },
+        { cardId: "dragonb", x: 6, y: 2, z: 1 }
+      ],
+      points: 120
+    },
+    taijitu: {
+      tiles: [
+        { cardId: "sparrowr", x: 0, y: 0, z: 0 },
+        { cardId: "crack1", x: 2, y: 0, z: 0 },
+        { cardId: "crack1", x: 4, y: 0, z: 0 },
+        { cardId: "frogr", x: 6, y: 0, z: 0 },
+        { cardId: "sparrowr", x: 0, y: 2, z: 0 },
+        { cardId: "dot1", x: 2, y: 2, z: 0 },
+        { cardId: "dot1", x: 4, y: 2, z: 0 },
+        { cardId: "taijitur", x: 6, y: 2, z: 0 },
+        { cardId: "frogr", x: 0, y: 0, z: 1 },
+        { cardId: "taijitur", x: 2, y: 0, z: 1 },
+        { cardId: "dragonr", x: 2, y: 2, z: 1 },
+        { cardId: "dragonr", x: 4, y: 2, z: 1 }
+      ],
+      points: 228
+    },
+    mutation: {
+      tiles: [
+        { cardId: "dot1", x: 0, y: 0, z: 0 },
+        { cardId: "bam1", x: 2, y: 0, z: 0 },
+        { cardId: "bam1", x: 4, y: 0, z: 0 },
+        { cardId: "dot1", x: 6, y: 0, z: 0 },
+        { cardId: "dragong", x: 0, y: 2, z: 0 },
+        { cardId: "mutation3", x: 2, y: 2, z: 0 },
+        { cardId: "lotusb", x: 6, y: 2, z: 0 },
+        { cardId: "mutation3", x: 0, y: 0, z: 1 },
+        { cardId: "dot2", x: 2, y: 0, z: 1 },
+        { cardId: "lotusb", x: 4, y: 0, z: 1 },
+        { cardId: "dragong", x: 6, y: 0, z: 1 },
+        { cardId: "dot2", x: 0, y: 2, z: 1 }
+      ],
+      points: 40
+    },
+    flower: {
+      tiles: [
+        { cardId: "flower1", x: 0, y: 0, z: 0 },
+        { cardId: "dragonr", x: 2, y: 0, z: 0 },
+        { cardId: "lotusr", x: 4, y: 0, z: 0 },
+        { cardId: "lotusr", x: 6, y: 0, z: 0 },
+        { cardId: "flower2", x: 0, y: 2, z: 0 },
+        { cardId: "dragonr", x: 2, y: 2, z: 0 },
+        { cardId: "lotusg", x: 4, y: 2, z: 0 },
+        { cardId: "lotusg", x: 6, y: 2, z: 0 },
+        { cardId: "flower1", x: 4, y: 0, z: 1 },
+        { cardId: "flower2", x: 4, y: 2, z: 1 }
+      ],
+      points: 68
+    },
+    phoenix: {
+      tiles: [
+        { cardId: "phoenix", x: 0, y: 0, z: 0 },
+        { cardId: "bam5", x: 2, y: 0, z: 0 },
+        { cardId: "dot4", x: 4, y: 0, z: 0 },
+        { cardId: "bam5", x: 6, y: 0, z: 0 },
+        { cardId: "crack2", x: 0, y: 2, z: 0 },
+        { cardId: "bam3", x: 2, y: 2, z: 0 },
+        { cardId: "lotusg", x: 4, y: 2, z: 0 },
+        { cardId: "lotusg", x: 6, y: 2, z: 0 },
+        { cardId: "phoenix", x: 2, y: 0, z: 1 },
+        { cardId: "dot4", x: 4, y: 2, z: 1 },
+        { cardId: "crack2", x: 4, y: 0, z: 1 },
+        { cardId: "bam3", x: 6, y: 0, z: 1 }
+      ],
+      points: 108
+    },
+    element: {
+      tiles: [
+        { cardId: "frogr", x: 0, y: 0, z: 0 },
+        { cardId: "elementr", x: 2, y: 0, z: 0 },
+        { cardId: "crack2", x: 4, y: 0, z: 0 },
+        { cardId: "crack2", x: 6, y: 0, z: 0 },
+        { cardId: "dragonr", x: 0, y: 2, z: 0 },
+        { cardId: "crack7", x: 2, y: 2, z: 0 },
+        { cardId: "crack7", x: 4, y: 2, z: 0 },
+        { cardId: "crack1", x: 6, y: 2, z: 0 },
+        { cardId: "windn", x: 2, y: 0, z: 1 },
+        { cardId: "windn", x: 0, y: 0, z: 1 },
+        { cardId: "frogr", x: 6, y: 0, z: 1 },
+        { cardId: "dragonr", x: 2, y: 2, z: 1 },
+        { cardId: "elementr", x: 4, y: 2, z: 1 },
+        { cardId: "crack1", x: 6, y: 2, z: 1 }
+      ],
+      points: 182
+    },
+    gem: {
+      tiles: [
+        { cardId: "bam2", x: 0, y: 0, z: 0 },
+        { cardId: "dot1", x: 2, y: 0, z: 0 },
+        { cardId: "gemg", x: 4, y: 0, z: 0 },
+        { cardId: "gemg", x: 6, y: 0, z: 0 },
+        { cardId: "dot1", x: 0, y: 2, z: 0 },
+        { cardId: "flower1", x: 2, y: 2, z: 0, material: "jade" },
+        { cardId: "flower1", x: 4, y: 2, z: 0, material: "jade" },
+        { cardId: "dragong", x: 4, y: 0, z: 1 },
+        { cardId: "dragong", x: 6, y: 0, z: 1 },
+        { cardId: "gemb", x: 6, y: 2, z: 0 },
+        { cardId: "bam2", x: 2, y: 2, z: 1 },
+        { cardId: "gemb", x: 4, y: 2, z: 1 }
+      ],
+      points: 476
+    },
+    joker: {
+      tiles: [
+        { cardId: "elementr", x: 0, y: 0, z: 0 },
+        { cardId: "elementr", x: 2, y: 0, z: 0 },
+        { cardId: "flower1", x: 0, y: 2, z: 0 },
+        { cardId: "dragonr", x: 2, y: 2, z: 0 },
+        { cardId: "flower1", x: 4, y: 2, z: 0 },
+        { cardId: "elementr", x: 6, y: 2, z: 0 },
+        { cardId: "elementr", x: 0, y: 0, z: 1 },
+        { cardId: "dragonr", x: 2, y: 0, z: 1 },
+        { cardId: "joker", x: 2, y: 2, z: 1 },
+        { cardId: "joker", x: 4, y: 2, z: 1 }
+      ],
+      points: 276
+    }
+  };
   var define_ASSET_PACK_default = { "backgrounds/0.webp": "backgrounds/0.jpg", "backgrounds/1.webp": "backgrounds/1.jpg", "backgrounds/2.webp": "backgrounds/2.jpg", "backgrounds/3.webp": "backgrounds/3.jpg", "backgrounds/4.webp": "backgrounds/4.jpg", "backgrounds/5.webp": "backgrounds/5.jpg", "rotate.webp": "rotate.png", "sprites/muzzle.webp": "sprites/muzzle.png", "sprites/smoke.webp": "sprites/smoke.png", "textures/1.webp": "textures/1.jpg", "textures/2.webp": "textures/2.jpg", "textures/3.webp": "textures/3.jpg", "textures/4.webp": "textures/4.jpg", "textures/5.webp": "textures/5.jpg", "tiles/bam1.webp": "tiles/bam1.png", "tiles/bam2.webp": "tiles/bam2.png", "tiles/bam3.webp": "tiles/bam3.png", "tiles/bam4.webp": "tiles/bam4.png", "tiles/bam5.webp": "tiles/bam5.png", "tiles/bam6.webp": "tiles/bam6.png", "tiles/bam7.webp": "tiles/bam7.png", "tiles/bam8.webp": "tiles/bam8.png", "tiles/bam9.webp": "tiles/bam9.png", "tiles/crack1.webp": "tiles/crack1.png", "tiles/crack2.webp": "tiles/crack2.png", "tiles/crack3.webp": "tiles/crack3.png", "tiles/crack4.webp": "tiles/crack4.png", "tiles/crack5.webp": "tiles/crack5.png", "tiles/crack6.webp": "tiles/crack6.png", "tiles/crack7.webp": "tiles/crack7.png", "tiles/crack8.webp": "tiles/crack8.png", "tiles/crack9.webp": "tiles/crack9.png", "tiles/dargonr.webp": "tiles/dargonr.png", "tiles/dot1.webp": "tiles/dot1.png", "tiles/dot2.webp": "tiles/dot2.png", "tiles/dot3.webp": "tiles/dot3.png", "tiles/dot4.webp": "tiles/dot4.png", "tiles/dot5.webp": "tiles/dot5.png", "tiles/dot6.webp": "tiles/dot6.png", "tiles/dot7.webp": "tiles/dot7.png", "tiles/dot8.webp": "tiles/dot8.png", "tiles/dot9.webp": "tiles/dot9.png", "tiles/dragonb.webp": "tiles/dragonb.png", "tiles/dragong.webp": "tiles/dragong.png", "tiles/dragonk.webp": "tiles/dragonk.png", "tiles/dragonr.webp": "tiles/dragonr.png", "tiles/elementb1.webp": "tiles/elementb1.png", "tiles/elementb2.webp": "tiles/elementb2.png", "tiles/elementg1.webp": "tiles/elementg1.png", "tiles/elementg2.webp": "tiles/elementg2.png", "tiles/elementk1.webp": "tiles/elementk1.png", "tiles/elementk2.webp": "tiles/elementk2.png", "tiles/elementr1.webp": "tiles/elementr1.png", "tiles/elementr2.webp": "tiles/elementr2.png", "tiles/flower1.webp": "tiles/flower1.png", "tiles/flower2.webp": "tiles/flower2.png", "tiles/flower3.webp": "tiles/flower3.png", "tiles/frogb.webp": "tiles/frogb.png", "tiles/frogg.webp": "tiles/frogg.png", "tiles/frogr.webp": "tiles/frogr.png", "tiles/gemb.webp": "tiles/gemb.png", "tiles/gemg.webp": "tiles/gemg.png", "tiles/gemk.webp": "tiles/gemk.png", "tiles/gemr.webp": "tiles/gemr.png", "tiles/joker.webp": "tiles/joker.png", "tiles/lotusb.webp": "tiles/lotusb.png", "tiles/lotusg.webp": "tiles/lotusg.png", "tiles/lotusr.webp": "tiles/lotusr.png", "tiles/mutation1.webp": "tiles/mutation1.png", "tiles/mutation2.webp": "tiles/mutation2.png", "tiles/mutation3.webp": "tiles/mutation3.png", "tiles/mutation4.webp": "tiles/mutation4.png", "tiles/mutation5.webp": "tiles/mutation5.png", "tiles/phoenix.webp": "tiles/phoenix.png", "tiles/rabbitb.webp": "tiles/rabbitb.png", "tiles/rabbitg.webp": "tiles/rabbitg.png", "tiles/rabbitr.webp": "tiles/rabbitr.png", "tiles/shadowb.webp": "tiles/shadowb.png", "tiles/shadowg.webp": "tiles/shadowg.png", "tiles/shadowr.webp": "tiles/shadowr.png", "tiles/sparrowb.webp": "tiles/sparrowb.png", "tiles/sparrowg.webp": "tiles/sparrowg.png", "tiles/sparrowr.webp": "tiles/sparrowr.png", "tiles/taijitub1.webp": "tiles/taijitub1.png", "tiles/taijitub2.webp": "tiles/taijitub2.png", "tiles/taijitug1.webp": "tiles/taijitug1.png", "tiles/taijitug2.webp": "tiles/taijitug2.png", "tiles/taijituk1.webp": "tiles/taijituk1.png", "tiles/taijituk2.webp": "tiles/taijituk2.png", "tiles/taijitur1.webp": "tiles/taijitur1.png", "tiles/taijitur2.webp": "tiles/taijitur2.png", "tiles/winde.webp": "tiles/winde.png", "tiles/windn.webp": "tiles/windn.png", "tiles/winds.webp": "tiles/winds.png", "tiles/windw.webp": "tiles/windw.png" };
   const TILE_RATIO = 13 / 9;
   const DECK_CAPACITY = 163;
@@ -8195,9 +8559,30 @@ if (g) {
   let upgradeItem = null;
   let rewardKey = "";
   let rewardItems = [];
+  let rewardCatalog = [];
+  let sandboxKey = "";
+  let sandboxStarted = 0;
+  let sandboxSuit = "";
+  let sandboxTarget = 0;
+  let sandboxDb = null;
+  let sandboxGame = null;
   let hits = [];
   let boardCache = null;
   let lastTap = 0;
+  let deckView = null;
+  let deckScroll = 0;
+  let deckScrollMax = 0;
+  let deckDragging = false;
+  let deckLastY = 0;
+  let shopShown = "";
+  let shopAt = 0;
+  let shopRowKey = "";
+  let shopRowAt = 0;
+  const shopTilt = /* @__PURE__ */ new Map();
+  let tutorialHighlight = null;
+  let tutorialReplay = null;
+  let tutorialKey = "";
+  let tutorialAt = 0;
   const images = /* @__PURE__ */ new Map();
   let run;
   let game;
@@ -8234,19 +8619,36 @@ if (g) {
       var _a, _b;
       const touch = event.touches[0];
       if (!touch || !booted) return;
-      const now = Date.now();
-      if (now - lastTap < 280) return;
-      lastTap = now;
       const x2 = (_a = touch.x) != null ? _a : touch.clientX;
       const y2 = (_b = touch.y) != null ? _b : touch.clientY;
       const hit = [...hits].reverse().find(
         (box) => x2 >= box.x && x2 <= box.x + box.w && y2 >= box.y && y2 <= box.y + box.h
       );
+      if (!hit && !upgradeItem && deckView && x2 >= deckView.x && x2 <= deckView.x + deckView.w && y2 >= deckView.y && y2 <= deckView.y + deckView.h) {
+        deckDragging = true;
+        deckLastY = y2;
+        return;
+      }
+      const now = Date.now();
+      if (now - lastTap < 280) return;
+      lastTap = now;
       if (!hit) {
         upgradeItem = null;
         return;
       }
       hit.onTap();
+    });
+    wx.onTouchMove((event) => {
+      var _a;
+      if (!deckDragging) return;
+      const touch = event.touches[0];
+      if (!touch) return;
+      const y2 = (_a = touch.y) != null ? _a : touch.clientY;
+      deckScroll = Math.min(deckScrollMax, Math.max(0, deckScroll - (y2 - deckLastY)));
+      deckLastY = y2;
+    });
+    wx.onTouchEnd(() => {
+      deckDragging = false;
     });
   }
   function loadAssets(name) {
@@ -8260,16 +8662,17 @@ if (g) {
           };
           image.onerror = () => {
           };
-          image.src = `package-assets/${packed}`;
+          image.src = assetUrl(packed);
           images.set(file, image);
         }
         try {
-          const family = wx.loadFont("fonts/BraveGates.ttf");
+          const family = wx.loadFont(assetUrl("fonts/BraveGates.ttf"));
           if (family) {
             FONT = `"${family}", "Microsoft YaHei", "PingFang SC", sans-serif`;
           }
         } catch (e2) {
         }
+        preloadSounds();
         createRoot(startGame);
       },
       fail(err) {
@@ -8304,6 +8707,7 @@ if (g) {
       if (run.stage !== "game" || game.pause || game.endCondition) return;
       game.time += 1;
     }, 1e3);
+    watchBoardEffects();
     requestAnimationFrame(frame);
   }
   function frame() {
@@ -8388,7 +8792,7 @@ if (g) {
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.font = `28px ${FONT}`;
-    ctx.fillText("Whatajong", viewW / 2, viewH / 2 - 36);
+    ctx.fillText("消除屋", viewW / 2, viewH / 2 - 36);
     ctx.font = `18px ${FONT}`;
     ctx.fillText(status, viewW / 2, viewH / 2 + 8);
     ctx.fillStyle = "#e4d3b4";
@@ -8409,7 +8813,11 @@ if (g) {
   function draw() {
     hits = [];
     boardCache = null;
-    const song = view === "play" && run.stage === "game" ? "game" : "music";
+    deckView = null;
+    tutorialHighlight = null;
+    tutorialReplay = null;
+    const playing = view === "play" && run.stage === "game" && !game.endCondition;
+    const song = playing ? "game" : "music";
     playMusic(song);
     drawCover(view === "play" ? backgroundFile() : "backgrounds/0.webp");
     if (view === "home") drawHome();
@@ -8461,7 +8869,7 @@ if (g) {
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.font = `48px ${FONT}`;
-    ctx.fillText("Whatajong", box.x + box.w / 2, box.y + box.h * 0.16, box.w - 32);
+    ctx.fillText("消除屋", box.x + box.w / 2, box.y + box.h * 0.16, box.w - 32);
     const copy = text();
     const buttonH = Math.min(64, Math.max(44, box.h * 0.1));
     const buttonW = box.w - 48;
@@ -8616,6 +9024,7 @@ if (g) {
     });
     upgradeItem = null;
     rewardKey = "";
+    sandboxKey = "";
     view = "play";
     play("click");
   }
@@ -8637,16 +9046,11 @@ if (g) {
       return;
     }
     advanceBoardTutorial();
-    drawHud();
+    updateShake();
     drawBoard();
-    const tutorial = boardTutorialText();
-    if (tutorial) {
-      drawOverlay(tutorial, () => {
-        var _a;
-        game.tutorialStep = ((_a = game.tutorialStep) != null ? _a : 0) + 1;
-        play("click");
-      });
-    }
+    drawComboBanner();
+    drawHud();
+    if (!game.endCondition) drawBoardTutorial();
     if (game.endCondition) drawGameOver();
   }
   function drawIntro() {
@@ -8681,123 +9085,277 @@ if (g) {
       game.tutorialStep = step + 1;
     }
   }
-  function boardTutorialText() {
+  function boardTutorialLines() {
     const copy = text().tutorial;
     const step = game.tutorialStep;
-    if (step === 1) return plain(copy.tiles1);
-    if (step === 2) return `${copy.tiles2}
-${copy.tiles3}`;
-    if (step === 5) return plain(copy.board1);
-    if (step === 6) return `${plain(copy.board2)}
-${copy.board3}`;
-    if (step === 7) return `${plain(copy.board4)}
-${copy.board5}`;
-    return "";
+    if (step === 1) return [copy.tiles1];
+    if (step === 2) return [copy.tiles2, copy.tiles3];
+    if (step === 5) return [copy.board1];
+    if (step === 6) return [copy.board2, copy.board3];
+    if (step === 7) return [copy.board4, copy.board5];
+    return [];
   }
-  function drawHud() {
-    const labels = hudLabels();
-    const metrics = boardMetrics();
-    if (metrics.axis === "vertical" && metrics.top && metrics.bottom) {
-      drawTopBar(metrics.top, labels);
-      layoutChips([labels.points, labels.coins, labels.moves], metrics.bottom, "end");
-      return;
-    }
-    if (metrics.sideBar) drawSideHud(metrics.sideBar, labels);
+  function drawBoardTutorial() {
+    const lines = boardTutorialLines();
+    if (!lines.length) return;
+    drawTutorialWash(`board-${game.tutorialStep}`, lines, () => {
+      var _a;
+      game.tutorialStep = ((_a = game.tutorialStep) != null ? _a : 0) + 1;
+    });
   }
-  function hudLabels() {
-    const copy = text();
-    const round = getRoundFor(run);
-    const penalty = getPenalty(game.time, round);
-    const total = game.points - penalty;
-    return {
-      round: fill(copy.common.roundN, { round: run.round }),
-      points: `${copy.common.points} ${total}/${round.pointObjective}`,
-      coins: `${copy.common.coins} ${game.coins}`,
-      moves: `${copy.common.moves} ${countMoves()}`,
-      close: copy.common.close,
-      restart: copy.settings.restart
-    };
-  }
+  const TOP_CHROME = 56;
+  const BOTTOM_CHROME = 116;
+  const SIDE_CHROME = 156;
+  const STAT_ANIM = 200;
+  const statAnims = /* @__PURE__ */ new Map();
   function leaveBoard() {
     view = "home";
     play("click");
   }
-  function drawTopBar(box, labels) {
-    const btnH = Math.min(40, Math.max(28, box.h - 8));
-    const y2 = box.y + Math.max(0, Math.min(8, box.h - btnH));
-    const gap = 6;
-    const closeW = Math.min(72, Math.max(56, box.w * 0.2));
-    const restartW = Math.min(64, Math.max(44, box.w * 0.16));
-    button(box.x, y2, closeW, btnH, labels.close, leaveBoard, "#4c4635");
-    button(box.x + closeW + gap, y2, restartW, btnH, labels.restart, retryRound, "#9c3b32");
-    const used = closeW + restartW + gap * 2;
-    layoutChips(
-      [labels.round],
-      { x: box.x + used, y: y2, w: Math.max(8, box.w - used), h: btnH },
-      "start"
-    );
+  function moveUrgency() {
+    const pairs = countMoves();
+    const alive = tiles.filterBy({ deleted: false }).length;
+    if (alive <= 6) return "normal";
+    if (pairs <= 1) return "urgent";
+    if (pairs <= 2) return "moderate";
+    if (pairs <= 3) return "mild";
+    return "normal";
   }
-  function drawSideHud(box, labels) {
-    const btnH = Math.min(42, box.h * 0.1);
-    const gap = 8;
-    button(box.x, box.y, box.w, btnH, labels.close, leaveBoard, "#4c4635");
-    button(box.x, box.y + btnH + gap, box.w / 2, btnH, labels.restart, retryRound, "#9c3b32");
-    const used = btnH * 2 + gap;
-    layoutChips(
-      [labels.round, labels.points, labels.coins, labels.moves],
-      { x: box.x, y: box.y + used + 8, w: box.w, h: Math.max(8, box.h - used - 8) },
-      "start"
-    );
-  }
-  function layoutChips(labels, box, anchor) {
-    if (box.w < 8 || box.h < 8 || labels.length === 0) return;
-    const gap = 6;
-    const fontPx = box.w < 120 ? 14 : 16;
-    ctx.font = `${fontPx}px ${FONT}`;
-    const widths = labels.map(
-      (label) => Math.min(box.w, Math.max(fontPx * 2, ctx.measureText(label).width + fontPx))
-    );
-    const rows = [];
-    let current = [];
-    let used = 0;
-    labels.forEach((label, index) => {
-      const w2 = widths[index];
-      const next = used + (current.length ? gap : 0) + w2;
-      if (current.length > 0 && next > box.w + 0.5) {
-        rows.push(current);
-        current = [{ label, w: w2 }];
-        used = w2;
-        return;
-      }
-      current.push({ label, w: w2 });
-      used = current.length === 1 ? w2 : next;
-    });
-    if (current.length > 0) rows.push(current);
-    const rowH = Math.min(36, Math.max(22, (box.h - gap * (rows.length - 1)) / rows.length));
-    const totalH = rows.length * rowH + gap * (rows.length - 1);
-    let y2 = anchor === "end" ? box.y + box.h - totalH : box.y;
-    if (y2 < box.y) y2 = box.y;
-    for (const row of rows) {
-      const rowW = row.reduce((sum, item) => sum + item.w, 0) + gap * (row.length - 1);
-      let x2 = box.w < 140 ? box.x : box.x + Math.max(0, (box.w - rowW) / 2);
-      for (const item of row) {
-        const w2 = Math.min(item.w, box.x + box.w - x2);
-        statChip(x2, y2, w2, rowH, item.label);
-        x2 += w2 + gap;
-      }
-      y2 += rowH + gap;
+  function statClock(key, value) {
+    const now = performance.now();
+    const prev = statAnims.get(key);
+    if (!prev || prev.value !== value) {
+      statAnims.set(key, { value, at: now });
+      return now;
     }
+    return prev.at;
   }
-  function statChip(x2, y2, w2, h2, label) {
-    if (w2 < 4 || h2 < 4) return;
-    ctx.fillStyle = "rgba(255,250,243,0.9)";
+  function bounceEase(t2) {
+    const stops = [
+      [0, 0],
+      [0.255, 0.417],
+      [0.494, 0.867],
+      [0.577, 1],
+      [0.651, 0.925],
+      [0.686, 0.908],
+      [0.722, 0.902],
+      [0.782, 0.916],
+      [0.921, 0.988],
+      [1, 1]
+    ];
+    const u2 = Math.min(1, Math.max(0, t2));
+    for (let i2 = 1; i2 < stops.length; i2++) {
+      const [x0, y0] = stops[i2 - 1];
+      const [x1, y1] = stops[i2];
+      if (u2 <= x1) return y0 + (y1 - y0) * (u2 - x0) / (x1 - x0);
+    }
+    return 1;
+  }
+  function easeInOut(t2) {
+    const u2 = Math.min(1, Math.max(0, t2));
+    return u2 < 0.5 ? 2 * u2 * u2 : 1 - (-2 * u2 + 2) ** 2 / 2;
+  }
+  function drawHud() {
+    const metrics = boardMetrics();
+    if (metrics.axis === "vertical" && metrics.top && metrics.bottom) {
+      drawCornerHud(metrics.top, metrics.bottom);
+      return;
+    }
+    if (metrics.sideBar) drawSideStats(metrics.sideBar);
+  }
+  function drawCornerHud(top, bottom) {
+    const copy = text();
+    const round = getRoundFor(run);
+    const btnH = Math.min(36, Math.max(28, top.h - 8));
+    const y2 = top.y + Math.max(0, (top.h - btnH) / 2);
+    const gap = 6;
+    const closeW = Math.min(72, Math.max(56, top.w * 0.18));
+    const restartW = Math.min(64, Math.max(44, top.w * 0.14));
+    button(top.x, y2, closeW, btnH, copy.common.close, leaveBoard, "#4c4635");
+    button(top.x + closeW + gap, y2, restartW, btnH, copy.settings.restart, retryRound, "#9c3b32");
+    const badgeW = Math.min(128, Math.max(84, top.w * 0.34));
+    const badgeX = top.x + top.w - badgeW;
+    const badgeY = top.y + Math.max(0, (top.h - 48) / 2);
+    drawRoundBadge(badgeX, badgeY, badgeW, round);
+    const pad = 8;
+    const colW = Math.min(140, (bottom.w - pad * 2 - 12) / 2);
+    const leftX = bottom.x + pad;
+    const rightX = bottom.x + bottom.w - pad - colW;
+    const statY = bottom.y + 2;
+    const leftH = drawPointTime(leftX, statY, colW);
+    const rightH = drawCoinMoves(rightX, statY, colW);
+    const step = game.tutorialStep;
+    if (step === 1) noteTutorialFocus({ x: badgeX, y: badgeY, w: badgeW, h: 48 }, () => drawRoundBadge(badgeX, badgeY, badgeW, round));
+    if (step === 5) noteTutorialFocus({ x: leftX, y: statY, w: colW, h: leftH }, () => drawPointTime(leftX, statY, colW));
+    if (step === 6 || step === 7) noteTutorialFocus({ x: rightX, y: statY, w: colW, h: rightH }, () => drawCoinMoves(rightX, statY, colW));
+  }
+  function drawSideStats(box) {
+    const copy = text();
+    const round = getRoundFor(run);
+    const btnH = 34;
+    const gap = 8;
+    button(box.x, box.y, box.w, btnH, copy.common.close, leaveBoard, "#4c4635");
+    button(box.x, box.y + btnH + gap, box.w / 2, btnH, copy.settings.restart, retryRound, "#9c3b32");
+    let y2 = box.y + btnH * 2 + gap + 10;
+    const badgeW = Math.min(box.w, 140);
+    const badgeY = y2;
+    drawRoundBadge(box.x, badgeY, badgeW, round);
+    y2 += 56;
+    const colW = Math.min(140, box.w);
+    const pointY = y2;
+    const pointH = drawPointTime(box.x, pointY, colW);
+    const coinY = pointY + pointH + 6;
+    const coinH = drawCoinMoves(box.x, coinY, colW);
+    const step = game.tutorialStep;
+    if (step === 1) noteTutorialFocus({ x: box.x, y: badgeY, w: badgeW, h: 48 }, () => drawRoundBadge(box.x, badgeY, badgeW, round));
+    if (step === 5) noteTutorialFocus({ x: box.x, y: pointY, w: colW, h: pointH }, () => drawPointTime(box.x, pointY, colW));
+    if (step === 6 || step === 7) noteTutorialFocus({ x: box.x, y: coinY, w: colW, h: coinH }, () => drawCoinMoves(box.x, coinY, colW));
+  }
+  function drawPointTime(x2, y2, w2) {
+    const copy = text();
+    const round = getRoundFor(run);
+    const timeValue = game.time * round.timerPoints;
+    const shownTime = Math.floor(timeValue);
+    let cursor = y2;
+    cursor += drawStat(x2, cursor, w2, copy.common.points, String(game.points), "bam", "points") + 6;
+    cursor += drawStat(x2, cursor, w2, game.pause ? copy.common.paused : copy.common.penalty, String(shownTime), "black", "time", {
+      bar: timeValue - shownTime,
+      glow: game.pause ? "paused" : void 0
+    });
+    return cursor - y2;
+  }
+  function drawCoinMoves(x2, y2, w2) {
+    const copy = text();
+    const urgency = moveUrgency();
+    const moveHue = urgency === "urgent" ? "crack" : urgency === "normal" ? "dot" : "bone";
+    let cursor = y2;
+    cursor += drawStat(x2, cursor, w2, copy.common.coins, String(game.coins), "crack", "coins") + 6;
+    cursor += drawStat(x2, cursor, w2, copy.common.moves, String(countMoves()), moveHue, `moves-${moveHue}`, {
+      glow: urgency === "normal" ? void 0 : urgency
+    });
+    return cursor - y2;
+  }
+  function drawRoundBadge(x2, y2, w2, round) {
+    const titleH = 22;
+    const valueH = 26;
+    const h2 = titleH + valueH;
+    const dot = getHueColor("dot");
+    ctx.save();
     roundRect(ctx, x2, y2, w2, h2, 8);
-    ctx.fill();
-    ctx.fillStyle = "#3a2a1a";
+    ctx.clip();
+    ctx.fillStyle = dot("30");
+    ctx.fillRect(x2, y2, w2, titleH);
+    ctx.fillStyle = dot("90");
+    ctx.fillRect(x2, y2 + titleH, w2, valueH);
+    ctx.fillStyle = dot("90");
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.font = `${Math.max(12, Math.min(16, h2 * 0.46))}px ${FONT}`;
-    ctx.fillText(label, x2 + w2 / 2, y2 + h2 / 2, Math.max(0, w2 - 10));
+    ctx.font = `14px ${FONT}`;
+    ctx.fillText(fill(text().common.roundN, { round: run.round }), x2 + w2 / 2, y2 + titleH / 2, w2 - 8);
+    ctx.fillStyle = dot("30");
+    ctx.font = `bold 18px ${FONT}`;
+    ctx.fillText(String(round.pointObjective), x2 + w2 / 2, y2 + titleH + valueH / 2, w2 - 12);
+    ctx.restore();
+    ctx.strokeStyle = dot("30");
+    ctx.lineWidth = 2;
+    roundRect(ctx, x2 + 1, y2 + 1, w2 - 2, h2 - 2, 7);
+    ctx.stroke();
+  }
+  function drawStat(x2, y2, w2, label, value, hue, key, extra) {
+    const labelH = 18;
+    const pillH = 28;
+    const h2 = labelH + 4 + pillH;
+    const started = statClock(key, value);
+    const elapsed = performance.now() - started;
+    const pop = easeInOut(Math.min(1, elapsed / STAT_ANIM));
+    if ((extra == null ? void 0 : extra.glow) === "paused") drawUrgencyGlow(x2 + w2 / 2, y2 + h2 / 2, "paused");
+    if ((extra == null ? void 0 : extra.glow) && extra.glow !== "paused") drawUrgencyGlow(x2 + w2, y2 + h2, extra.glow);
+    ctx.save();
+    ctx.globalAlpha = 0.8 + 0.2 * pop;
+    ctx.translate(x2 + w2 / 2, y2 + h2 / 2 - 5 * (1 - pop));
+    ctx.scale(1.1 - 0.1 * pop, 1.1 - 0.1 * pop);
+    ctx.translate(-w2 / 2, -50 / 2);
+    ctx.fillStyle = getHueColor(hue)("30");
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.font = `14px ${FONT}`;
+    ctx.fillText(label, w2 / 2, labelH / 2, w2);
+    drawPill(0, labelH + 4, w2, pillH, hue, value, started, extra == null ? void 0 : extra.bar);
+    ctx.restore();
+    return h2;
+  }
+  function drawPill(x2, y2, w2, h2, hue, value, started, bar) {
+    const shade = getHueColor(hue);
+    ctx.save();
+    roundRect(ctx, x2, y2, w2, h2, 8);
+    ctx.clip();
+    if (bar && bar > 0) {
+      ctx.fillStyle = "#000";
+      ctx.fillRect(x2, y2, w2 * Math.min(1, bar), h2);
+    }
+    const gradient = ctx.createLinearGradient(x2, y2, x2, y2 + h2);
+    gradient.addColorStop(0, alpha(shade("50"), 0.8));
+    gradient.addColorStop(1, alpha(shade("40"), 0.9));
+    ctx.fillStyle = gradient;
+    ctx.fillRect(x2, y2, w2, h2);
+    ctx.restore();
+    ctx.strokeStyle = shade("30");
+    ctx.lineWidth = 1;
+    roundRect(ctx, x2 + 0.5, y2 + 0.5, w2 - 1, h2 - 1, 8);
+    ctx.stroke();
+    ctx.strokeStyle = alpha(shade("30"), 0.18);
+    ctx.lineWidth = 3;
+    roundRect(ctx, x2 - 1.5, y2 - 1.5, w2 + 3, h2 + 3, 10);
+    ctx.stroke();
+    drawFallingValue(value, x2 + w2 / 2, y2 + h2 / 2, w2 - 12, started);
+  }
+  function drawFallingValue(value, x2, y2, maxW, started) {
+    ctx.save();
+    ctx.fillStyle = "#fffaf3";
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    ctx.font = "bold 18px " + FONT;
+    const width = ctx.measureText(value).width;
+    const scale = width > maxW ? maxW / width : 1;
+    ctx.translate(x2, y2);
+    ctx.scale(scale, scale);
+    let cursor = -width / 2;
+    const chars = [...value];
+    const now = performance.now();
+    chars.forEach((char, index) => {
+      const charW = ctx.measureText(char).width;
+      const local = (now - started - index * 100) / STAT_ANIM;
+      let offsetY = 0;
+      let charScale = 1;
+      let alpha2 = 1;
+      if (local >= 0 && local < 1) {
+        const eased = bounceEase(local);
+        offsetY = -10 * (1 - eased);
+        charScale = 1.5 - 0.5 * eased;
+        alpha2 = 0.8 + 0.2 * eased;
+      }
+      ctx.save();
+      ctx.globalAlpha *= alpha2;
+      ctx.translate(cursor + charW / 2, offsetY);
+      ctx.scale(charScale, charScale);
+      ctx.fillText(char, -charW / 2, 0);
+      ctx.restore();
+      cursor += charW;
+    });
+    ctx.restore();
+  }
+  function drawUrgencyGlow(x2, y2, kind) {
+    const wave = Math.sin(Math.PI * (performance.now() % 1500) / 1500);
+    const radius = 110 * (0.9 + 0.1 * wave);
+    const strength = kind === "urgent" ? 0.3 : kind === "mild" ? 0.1 : 0.2;
+    const color2 = kind === "urgent" ? getHueColor("crack")("60") : kind === "paused" ? getHueColor("black")("60") : getHueColor("bone")("60");
+    const gradient = ctx.createRadialGradient(x2, y2, 0, x2, y2, radius);
+    gradient.addColorStop(0, alpha(color2, strength * (1 - wave)));
+    gradient.addColorStop(1, alpha(color2, 0));
+    ctx.fillStyle = gradient;
+    ctx.beginPath();
+    ctx.arc(x2, y2, radius, 0, Math.PI * 2);
+    ctx.fill();
   }
   function countMoves() {
     return getAvailablePairs(tiles, game).length;
@@ -8815,35 +9373,18 @@ ${copy.board5}`;
       const tileW2 = Math.max(1, Math.min(maxW / unitsW, maxH / unitsH));
       return { tileW: tileW2, spanW: unitsW * tileW2, spanH: unitsH * tileW2 };
     };
-    const full = pack(area.w, area.h);
-    const slackW = area.w - full.spanW;
-    const slackH = area.h - full.spanH;
-    let axis;
-    let packed = full;
-    if (slackH >= 88) {
-      axis = "vertical";
-    } else if (slackW >= 96) {
-      axis = "horizontal";
-    } else {
-      const vertical = pack(area.w, Math.max(1, area.h - 88));
-      const horizontal = pack(Math.max(1, area.w - 96), area.h);
-      if (vertical.tileW >= horizontal.tileW) {
-        axis = "vertical";
-        packed = vertical;
-      } else {
-        axis = "horizontal";
-        packed = horizontal;
-      }
-    }
+    const vertical = pack(area.w, Math.max(1, area.h - TOP_CHROME - BOTTOM_CHROME));
+    const horizontal = pack(Math.max(1, area.w - SIDE_CHROME), area.h);
+    const axis = vertical.tileW >= horizontal.tileW ? "vertical" : "horizontal";
+    const packed = axis === "vertical" ? vertical : horizontal;
     const tileW = packed.tileW;
     const tileH = tileW * TILE_RATIO;
     const side = tileH / 10;
     const pad = depth * side;
-    const freeW = Math.max(0, area.w - packed.spanW);
-    const freeH = Math.max(0, area.h - packed.spanH);
     if (axis === "vertical") {
-      const visualLeft = area.x + freeW / 2;
-      const visualTop2 = area.y + freeH / 2;
+      const middleH = area.h - TOP_CHROME - BOTTOM_CHROME;
+      const visualLeft = area.x + Math.max(0, (area.w - packed.spanW) / 2);
+      const visualTop2 = area.y + TOP_CHROME + Math.max(0, (middleH - packed.spanH) / 2);
       boardCache = {
         tileW,
         tileH,
@@ -8851,12 +9392,12 @@ ${copy.board5}`;
         originX: visualLeft + pad,
         originY: visualTop2 + pad,
         axis,
-        top: { x: area.x, y: area.y, w: area.w, h: freeH / 2 },
-        bottom: { x: area.x, y: visualTop2 + packed.spanH, w: area.w, h: freeH / 2 }
+        top: { x: area.x, y: area.y, w: area.w, h: TOP_CHROME },
+        bottom: { x: area.x, y: area.y + area.h - BOTTOM_CHROME, w: area.w, h: BOTTOM_CHROME }
       };
       return boardCache;
     }
-    const visualTop = area.y + freeH / 2;
+    const visualTop = area.y + Math.max(0, (area.h - packed.spanH) / 2);
     boardCache = {
       tileW,
       tileH,
@@ -8864,52 +9405,360 @@ ${copy.board5}`;
       originX: area.x + pad,
       originY: visualTop + pad,
       axis,
-      sideBar: { x: area.x + packed.spanW, y: area.y, w: freeW, h: area.h }
+      sideBar: { x: area.x + area.w - SIDE_CHROME, y: area.y, w: SIDE_CHROME, h: area.h }
     };
     return boardCache;
   }
+  const effectStarts = /* @__PURE__ */ new Map();
+  const windSpawned = /* @__PURE__ */ new Set();
+  const specks = [];
+  let shakeX = 0;
+  let shakeY = 0;
+  let shakeUntil = 0;
+  let comboShake = 0;
+  let speckClock = 0;
+  function effectAge(id) {
+    const now = performance.now();
+    let start = effectStarts.get(id);
+    if (start === void 0) {
+      start = now;
+      effectStarts.set(id, start);
+    }
+    return now - start;
+  }
+  function updateShake() {
+    const now = performance.now();
+    if (now < shakeUntil) {
+      const mag = Math.min(7, comboShake);
+      shakeX = Math.sin(now / 30) * mag;
+      shakeY = Math.cos(now / 25) * mag;
+    } else {
+      shakeX = 0;
+      shakeY = 0;
+    }
+  }
+  const CLEAR_VOICES = [
+    "great",
+    "nice",
+    "super",
+    "awesome",
+    "amazing",
+    "unreal",
+    "fantastic",
+    "legendary"
+  ];
+  let clearClock = 0;
+  let clearStreak = 0;
+  function chooseTile(tileId) {
+    var _a, _b, _c, _d;
+    const removed = tiles.filterBy({ deleted: true }).length;
+    const dragon = (_a = game.dragonRun) == null ? void 0 : _a.combo;
+    const phoenix = (_b = game.phoenixRun) == null ? void 0 : _b.combo;
+    selectTile({ tileDb: tiles, game, tileId });
+    if (tiles.filterBy({ deleted: true }).length > removed) playClearCombo();
+    playRunCombo(dragon, (_c = game.dragonRun) == null ? void 0 : _c.combo, "dragon", "grunt", "end_dragon");
+    playRunCombo(phoenix, (_d = game.phoenixRun) == null ? void 0 : _d.combo, "phoenix", "screech", "end_phoenix");
+  }
+  function playClearCombo() {
+    const now = Date.now();
+    if (!clearClock || now - clearClock > 3e3) clearStreak = 0;
+    else {
+      clearStreak += 1;
+      const voice = CLEAR_VOICES[clearStreak - 3];
+      if (voice) play(voice);
+    }
+    clearClock = now;
+  }
+  function playRunCombo(prev, combo, start, hit, end) {
+    if (combo) play("thunder");
+    if (prev === void 0 && combo !== void 0) play(start);
+    else if (prev && combo === void 0) play(end);
+    else if (combo && prev && combo > prev) {
+      comboShake = combo;
+      shakeUntil = performance.now() + 200;
+      play(hit);
+    }
+  }
+  function watchBoardEffects() {
+    createEffect((prevPairs) => {
+      const pairs = getAvailablePairs(tiles, game).length;
+      const alive = tiles.filterBy({ deleted: false }).length;
+      if (alive > 6) {
+        if (prevPairs > 1 && pairs === 1) play("alarm3");
+        else if (prevPairs > 2 && pairs === 2) play("alarm2");
+        else if (prevPairs > 3 && pairs === 3) play("alarm1");
+      }
+      return pairs;
+    }, getAvailablePairs(tiles, game).length);
+  }
   function place(tile, metrics) {
     return {
-      x: metrics.originX + tile.x * metrics.tileW / 2 - tile.z * metrics.side,
-      y: metrics.originY + tile.y * metrics.tileH / 2 - tile.z * metrics.side,
+      x: metrics.originX + tile.x * metrics.tileW / 2 - tile.z * metrics.side + shakeX,
+      y: metrics.originY + tile.y * metrics.tileH / 2 - tile.z * metrics.side + shakeY,
       w: metrics.tileW,
       h: metrics.tileH,
       z: tile.z * 100 + tile.x * 2 + tile.y * 3
     };
   }
+  function deletionPose(age) {
+    const t2 = Math.min(1, age / DELETED_DURATION);
+    if (t2 < 0.2) {
+      const u22 = t2 / 0.2;
+      return { scaleX: 1 + 0.05 * u22, scaleY: 1 - 0.1 * u22, alpha: 1 - 0.1 * u22, lift: 0 };
+    }
+    if (t2 < 0.5) {
+      const u22 = (t2 - 0.2) / 0.3;
+      return {
+        scaleX: 1.05 - 0.15 * u22,
+        scaleY: 0.9 + 0.15 * u22,
+        alpha: 0.9 - 0.4 * u22,
+        lift: 0
+      };
+    }
+    const u2 = (t2 - 0.5) / 0.5;
+    return {
+      scaleX: 0.9 - 0.6 * u2,
+      scaleY: 1.05 - 0.05 * u2,
+      alpha: 0.5 * (1 - u2),
+      lift: 10 * u2
+    };
+  }
+  function spawnWind(direction) {
+    for (let i2 = 0; i2 < 48; i2++) {
+      const z2 = Math.random();
+      let vx = (Math.random() - 0.5) * 40;
+      let vy = 40 + Math.random() * 70;
+      if (direction === "n") vy = -(90 + Math.random() * 110);
+      if (direction === "s") vy = 90 + Math.random() * 110;
+      if (direction === "e") {
+        vx = 90 + Math.random() * 110;
+        vy = (Math.random() - 0.5) * 40;
+      }
+      if (direction === "w") {
+        vx = -(90 + Math.random() * 110);
+        vy = (Math.random() - 0.5) * 40;
+      }
+      specks.push({
+        x: Math.random() * viewW,
+        y: Math.random() * viewH,
+        vx,
+        vy,
+        life: 0,
+        max: 1e3 + (1 - z2) * 1e3,
+        size: 4 + z2 * 8,
+        alpha: 0.25 + z2 * 0.55
+      });
+    }
+    if (specks.length > 80) specks.splice(0, specks.length - 80);
+  }
+  function drawSpecks() {
+    const now = performance.now();
+    const dt2 = speckClock ? Math.min(0.05, (now - speckClock) / 1e3) : 0.016;
+    speckClock = now;
+    ctx.save();
+    for (let i2 = specks.length - 1; i2 >= 0; i2--) {
+      const speck = specks[i2];
+      speck.life += dt2 * 1e3;
+      speck.x += speck.vx * dt2;
+      speck.y += speck.vy * dt2;
+      if (speck.life >= speck.max) {
+        specks.splice(i2, 1);
+        continue;
+      }
+      ctx.globalAlpha = speck.alpha * (1 - speck.life / speck.max);
+      ctx.fillStyle = "#f7f1e4";
+      ctx.beginPath();
+      ctx.arc(speck.x, speck.y, speck.size / 2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+  function paintFrame(file, frame2, frames, dx, dy, size) {
+    const image = images.get(file);
+    if (!image || image.width <= 0 || image.height <= 0 || size <= 0) return;
+    const index = Math.max(0, Math.min(frames - 1, frame2));
+    const sw = image.width / frames;
+    ctx.drawImage(
+      image,
+      index * sw,
+      0,
+      sw,
+      image.height,
+      dx,
+      dy,
+      size,
+      size
+    );
+  }
+  function pruneEffects() {
+    var _a;
+    for (const id of effectStarts.keys()) {
+      const name = (_a = animations[id]) == null ? void 0 : _a.name;
+      if (name !== "deleted" && name !== "shake") effectStarts.delete(id);
+    }
+  }
+  function drawPop(tile, box, board = { tileDb: tiles, game }) {
+    const age = effectAge(tile.id);
+    if (age > FLOATING_NUMBER_DURATION) return;
+    if (isWind(tile.cardId) && !windSpawned.has(tile.id)) {
+      windSpawned.add(tile.id);
+      spawnWind(String(getCard(tile.cardId).rank));
+    }
+    const pose = deletionPose(age);
+    ctx.save();
+    ctx.translate(box.x + box.w / 2, box.y + box.h / 2 - pose.lift);
+    ctx.scale(pose.scaleX, pose.scaleY);
+    ctx.translate(-(box.x + box.w / 2), -(box.y + box.h / 2));
+    const material = getMaterial({ tile, tileDb: board.tileDb, game: board.game });
+    drawTile(tile, box, { free: true, material, shadowed: false, fade: pose.alpha, tileDb: board.tileDb });
+    ctx.restore();
+    if (age < FLOATING_NUMBER_DURATION / 2) {
+      const frames = 64;
+      const frame2 = Math.min(frames - 1, Math.floor(age / (FLOATING_NUMBER_DURATION / 2) * frames));
+      ctx.save();
+      ctx.globalCompositeOperation = "screen";
+      ctx.globalAlpha = age < 200 ? 0.35 + age / 200 * 0.65 : 1;
+      paintFrame("sprites/smoke.webp", frame2, frames, box.x - box.w / 2, box.y, box.w * 2);
+      ctx.restore();
+    }
+    const rise = age / FLOATING_NUMBER_DURATION * box.h * 1.6;
+    const fade = 1 - age / FLOATING_NUMBER_DURATION;
+    const cx = box.x + box.w / 2;
+    let scoreY = box.y + box.h / 2 - rise;
+    ctx.save();
+    ctx.globalAlpha = fade;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.font = `bold ${Math.max(14, box.h * 0.28)}px ${FONT}`;
+    if (tile.points) {
+      drawScorePill(`+${tile.points}`, cx, scoreY, "#3b9a36");
+      scoreY -= box.h * 0.42;
+    }
+    if (tile.coins) drawScorePill(`+${tile.coins}`, cx, scoreY, "#d94b44");
+    ctx.restore();
+  }
+  function drawScorePill(label, x2, y2, fill2) {
+    const width = ctx.measureText(label).width + 16;
+    const height = 22;
+    ctx.fillStyle = fill2;
+    roundRect(ctx, x2 - width / 2, y2 - height / 2, width, height, 11);
+    ctx.fill();
+    ctx.fillStyle = "#fffaf3";
+    ctx.fillText(label, x2, y2);
+  }
+  function drawComboBanner() {
+    const dragon = game.dragonRun;
+    const phoenix = game.phoenixRun;
+    if (!dragon && !phoenix) return;
+    const top = Math.max(12, safeTop) + 50;
+    if (dragon) {
+      const hue = hueFromColor(dragon.color);
+      drawRunWash(getHueColor(hue)("60"), Math.min(0.9, 0.2 + dragon.combo * 0.1));
+      drawMuzzles(top, hue);
+      drawRunLabel(text().common.dragonRun, dragon.combo, getHueColor(hue)("40"), top);
+    }
+    if (phoenix) {
+      if (!dragon) drawRunWash(getHueColor("bone")("60"), Math.min(0.9, 0.2 + phoenix.combo * 0.1));
+      const y2 = dragon ? top + 46 : top;
+      if (phoenix.number) {
+        ctx.save();
+        ctx.globalAlpha = 0.45;
+        ctx.fillStyle = getHueColor("bone")("40");
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.font = `64px ${FONT}`;
+        ctx.fillText(String(phoenix.number), viewW / 2, y2 - 36);
+        ctx.restore();
+      }
+      drawRunLabel(text().common.phoenixRun, phoenix.combo, getHueColor("bone")("40"), y2);
+    }
+  }
+  function drawRunWash(color2, alpha2) {
+    const gradient = ctx.createLinearGradient(0, 0, 0, viewH * 0.5);
+    gradient.addColorStop(0, withAlpha(color2, alpha2));
+    gradient.addColorStop(1, withAlpha(color2, 0));
+    ctx.fillStyle = gradient;
+    ctx.fillRect(0, 0, viewW, viewH * 0.5);
+  }
+  function drawMuzzles(y2, hue) {
+    const size = Math.min(120, viewW * 0.24);
+    const frame2 = Math.floor(performance.now() / 50) % 16;
+    ctx.save();
+    if (hue === "black") ctx.globalAlpha = 0.35;
+    paintFrame("sprites/muzzle.webp", frame2, 16, viewW * 0.08, y2 - size * 0.35, size);
+    ctx.translate(viewW * 0.92, y2 - size * 0.35);
+    ctx.scale(-1, 1);
+    paintFrame("sprites/muzzle.webp", frame2, 16, 0, 0, size);
+    ctx.restore();
+  }
+  function drawRunLabel(label, combo, color2, y2) {
+    const pulse = 0.98 + Math.sin(performance.now() / 160) * 0.02;
+    const textLabel = `${label} x${combo}`;
+    ctx.save();
+    ctx.translate(viewW / 2, y2);
+    ctx.scale(pulse, pulse);
+    ctx.font = `bold 22px ${FONT}`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    const width = ctx.measureText(textLabel).width + 28;
+    ctx.fillStyle = withAlpha(color2, 0.85);
+    roundRect(ctx, -width / 2, -16, width, 32, 12);
+    ctx.fill();
+    ctx.fillStyle = "#fffaf3";
+    ctx.fillText(textLabel, 0, 0);
+    ctx.restore();
+  }
+  function withAlpha(hex, alpha2) {
+    const value = Math.round(Math.min(1, Math.max(0, alpha2)) * 255).toString(16).padStart(2, "0");
+    return hex.length === 7 ? `${hex}${value}` : hex;
+  }
   function drawBoard() {
+    var _a;
+    pruneEffects();
     const metrics = boardMetrics();
     const shadows2 = getActiveShadows(tiles);
-    const alive = tiles.filterBy({ deleted: false }).map((tile) => ({ tile, box: place(tile, metrics) })).sort((a2, b2) => a2.box.z - b2.box.z);
-    for (const item of alive) {
+    const alive = tiles.filterBy({ deleted: false }).map((tile) => ({ tile, box: place(tile, metrics), fading: false }));
+    const fading = tiles.filterBy({ deleted: true }).filter((tile) => {
+      var _a2;
+      return ((_a2 = animations[tile.id]) == null ? void 0 : _a2.name) === "deleted";
+    }).map((tile) => ({ tile, box: place(tile, metrics), fading: true }));
+    const shown = [...alive, ...fading].sort((a2, b2) => a2.box.z - b2.box.z);
+    for (const item of shown) {
+      if (item.fading) {
+        drawPop(item.tile, item.box);
+        continue;
+      }
+      const shake = ((_a = animations[item.tile.id]) == null ? void 0 : _a.name) === "shake";
+      const box = shake ? { ...item.box, x: item.box.x + Math.sin(effectAge(item.tile.id) / 25) * 5 } : item.box;
       const free = isFree(tiles, item.tile, game);
       const material = getMaterial({ tile: item.tile, tileDb: tiles, game });
       const suit = getCard(item.tile.cardId).suit;
-      drawTile(item.tile, item.box, {
+      drawTile(item.tile, box, {
         free,
         material,
         shadowed: shadows2.has(suit)
       });
-      if (free && !game.endCondition && !boardTutorialText()) {
-        const depth = item.box.h / 10;
+      if (free && !game.endCondition && !boardTutorialLines().length) {
+        const depth = box.h / 10;
         hits.push({
-          x: item.box.x,
-          y: item.box.y,
-          w: item.box.w + depth,
-          h: item.box.h + depth,
+          x: box.x,
+          y: box.y,
+          w: box.w + depth,
+          h: box.h + depth,
           onTap: () => {
             if (!isFree(tiles, item.tile, game)) return;
             play("click");
-            selectTile({ tileDb: tiles, game, tileId: item.tile.id });
+            chooseTile(item.tile.id);
           }
         });
       }
     }
+    drawSpecks();
   }
-  function faceFile(tile, free) {
+  function faceFile(tile, free, tileDb = tiles) {
     if (isElement(tile.cardId)) return `tiles/${tile.cardId}${free ? 1 : 2}.webp`;
     if (isTaijitu(tile.cardId)) {
-      return `tiles/${tile.cardId}${isTaijituActive(tile, tiles) ? 2 : 1}.webp`;
+      return `tiles/${tile.cardId}${isTaijituActive(tile, tileDb) ? 2 : 1}.webp`;
     }
     return `tiles/${tile.cardId}.webp`;
   }
@@ -8938,7 +9787,7 @@ ${copy.board5}`;
     ctx.arc(x2 + radius, y2 + h2 - radius, radius, Math.PI / 2, Math.PI);
     ctx.closePath();
   }
-  function drawTileBlock(x2, y2, w2, h2, material) {
+  function drawTileBlock(x2, y2, w2, h2, material, fade = 1) {
     const depth = h2 / 10;
     const radius = Math.max(2, Math.min(w2 / 10, h2 / 2));
     const hue = hueFromMaterial(material);
@@ -8950,7 +9799,7 @@ ${copy.board5}`;
     side.addColorStop(0.5, shade(shiny ? "10" : "50"));
     side.addColorStop(0.52, shade(shiny ? "20" : "60"));
     side.addColorStop(1, shade(shiny ? "30" : "70"));
-    ctx.globalAlpha = Math.min(1, opacity(material) * 1.7);
+    ctx.globalAlpha = Math.min(1, opacity(material) * 1.7) * fade;
     ctx.fillStyle = side;
     traceTileSide(x2, y2, w2, h2, radius, depth);
     ctx.fill();
@@ -8964,11 +9813,11 @@ ${copy.board5}`;
     face.addColorStop(0, shade(shiny ? "20" : "80"));
     face.addColorStop(0.5, shade(shiny ? "30" : "90"));
     face.addColorStop(1, shade(shiny ? "30" : "90"));
-    ctx.globalAlpha = opacity(material);
+    ctx.globalAlpha = opacity(material) * fade;
     ctx.fillStyle = face;
     roundRect(ctx, x2, y2, w2, h2, radius);
     ctx.fill();
-    ctx.globalAlpha = 1;
+    ctx.globalAlpha = fade;
     ctx.strokeStyle = shade(shiny ? "60" : material === "bone" ? "90" : "80");
     ctx.lineWidth = 1;
     roundRect(ctx, x2 + 0.5, y2 + 0.5, w2 - 1, h2 - 1, radius);
@@ -8977,22 +9826,28 @@ ${copy.board5}`;
     return { depth, radius };
   }
   function drawTile(tile, box, options) {
+    var _a;
+    const fade = (_a = options.fade) != null ? _a : 1;
     const locked = !options.free && !tile.selected && !tile.deleted;
-    const { radius } = drawTileBlock(box.x, box.y, box.w, box.h, options.material);
-    const image = images.get(faceFile(tile, options.free));
+    const { radius } = drawTileBlock(box.x, box.y, box.w, box.h, options.material, fade);
+    const image = images.get(faceFile(tile, options.free, options.tileDb));
     if ((image == null ? void 0 : image.width) && !options.shadowed) {
       const padX = Math.max(1, box.w * 0.05);
       const padY = padX * TILE_RATIO;
       ctx.save();
+      ctx.globalAlpha = fade;
       roundRect(ctx, box.x, box.y, box.w, box.h, radius);
       ctx.clip();
       paintImage(image, box.x + padX, box.y + padY, box.w - padX * 2, box.h - padY * 2);
       ctx.restore();
     }
     if (options.shadowed || locked) {
+      ctx.save();
+      ctx.globalAlpha = fade;
       ctx.fillStyle = options.shadowed ? "#111" : "rgba(80,80,80,0.38)";
       traceTileSide(box.x, box.y, box.w, box.h, radius, box.h / 10);
       ctx.fill();
+      ctx.restore();
     }
     if (tile.selected) {
       ctx.fillStyle = "rgba(153,102,51,0.45)";
@@ -9004,34 +9859,222 @@ ${copy.board5}`;
       ctx.stroke();
     }
   }
+  const WIN_TITLES = ["victory", "success", "champion", "awesome", "winner", "glorious", "wellPlayed"];
+  const DEFEAT_TITLES = ["defeat", "gameOver", "oops", "failed", "crushed", "wasted"];
+  let settlementId = "";
+  let settlementAt = 0;
+  let settlementTitle = "";
+  let settlementFalls = [];
   function drawGameOver() {
     const copy = text();
     const round = getRoundFor(run);
     const penalty = getPenalty(game.time, round);
     const total = game.points - penalty;
     const win = game.endCondition === "empty-board" && total >= round.pointObjective;
+    const id = `${run.runId}-${run.round}-${game.endCondition}-${run.retries}`;
+    if (settlementId !== id) {
+      settlementId = id;
+      settlementAt = performance.now();
+      const titles = win ? WIN_TITLES : DEFEAT_TITLES;
+      const picked = titles[Math.floor(Math.random() * titles.length)];
+      settlementTitle = win ? copy.gameOver.win[picked] : copy.gameOver.defeat[picked];
+      settlementFalls = makeSettlementFalls();
+      play(win ? "won" : "lost");
+    }
     const achievement = total / round.pointObjective;
     const over = achievement > 1 ? Math.min(Math.floor((achievement - 1) * 2), 12) : 0;
-    const label = win ? nextStage() === "reward" ? copy.common.reward : nextStage() === "end" ? copy.common.celebrate : copy.common.goToShop : copy.gameOver.trySameRun;
-    const card = drawOverlay(
-      [
-        win ? copy.gameOver.win.victory : game.endCondition === "no-pairs" ? copy.gameOver.noPairs : copy.gameOver.notEnoughPoints,
-        `${copy.common.points} +${game.points}`,
-        `${fill(copy.gameOver.timePenalty, { time: game.time })} -${penalty}`,
-        `${copy.gameOver.totalPoints} ${total} / ${round.pointObjective}`,
-        win ? `${copy.gameOver.roundReward} +$${calculateIncome(run)}` : "",
-        win && game.coins ? `${copy.gameOver.tileCoins} +$${game.coins}` : "",
-        win && over ? fill(copy.gameOver.overachiever, { percent: Math.round(achievement * 100) }) + ` +$${over}` : ""
-      ].filter(Boolean).join("\n"),
-      () => {
-      },
-      72
-    );
-    const bw = Math.min(240, card.w - 32);
-    button(card.x + (card.w - bw) / 2, card.y + card.h - 60, bw, 48, label, () => {
+    const cards = [];
+    if (win) {
+      const rows = [{ label: copy.gameOver.roundReward, value: `+ $${calculateIncome(run)}` }];
+      if (game.coins) rows.push({ label: copy.gameOver.tileCoins, value: `+ $${game.coins}` });
+      if (over) {
+        rows.push({
+          label: fill(copy.gameOver.overachiever, { percent: Math.round(achievement * 100) }),
+          value: `+ $${over}`
+        });
+      }
+      cards.push({ hue: "crack", rows });
+    }
+    cards.push({ hue: "bam", rows: [{ label: copy.common.points, value: `+${game.points}` }] });
+    if (round.timerPoints) {
+      cards.push({
+        hue: "black",
+        rows: [{ label: fill(copy.gameOver.timePenalty, { time: game.time }), value: `-${penalty}` }]
+      });
+    }
+    cards.push({
+      hue: "dot",
+      rows: [
+        { label: copy.gameOver.totalPoints, value: String(total) },
+        { label: copy.common.objective, value: String(round.pointObjective) }
+      ]
+    });
+    const fade = bounceEase(Math.min(1, (performance.now() - settlementAt) / 1e3));
+    ctx.save();
+    ctx.globalAlpha = Math.max(1e-3, fade);
+    drawSettlementWash(win);
+    drawSettlementFalls();
+    hits.push({ x: 0, y: 0, w: viewW, h: viewH, onTap: () => {
+    } });
+    const area = frameBox();
+    const columnW = Math.min(420, area.w);
+    const columnX = area.x + (area.w - columnW) / 2;
+    const title = `${fill(copy.common.roundN, { round: run.round })}: ${settlementTitle}`;
+    const subtitle = win ? "" : game.endCondition === "no-pairs" ? copy.gameOver.noPairs : copy.gameOver.notEnoughPoints;
+    const cardHeights = cards.map((card) => detailCardHeight(card.rows.length));
+    const contentH = 40 + (subtitle ? 36 : 0) + 20 + cardHeights.reduce((sum, height) => sum + height, 0) + Math.max(0, cards.length - 1) * 8 + 24 + 48;
+    let y2 = area.y + Math.max(0, (area.h - contentH) / 2);
+    drawRevealText(title, columnX, y2, columnW, 28, win ? "bam" : "crack", "40", settlementAt + 100, 400, -30);
+    y2 += 40;
+    if (subtitle) {
+      drawRevealText(subtitle, columnX, y2, columnW, 20, "crack", "30", settlementAt + 400, 400, -30);
+      y2 += 36;
+    }
+    y2 += 20;
+    cards.forEach((card, index) => {
+      const height = drawDetailCard(columnX, y2, columnW, card.hue, card.rows, settlementAt + 400 + index * 200);
+      y2 += height + 8;
+    });
+    y2 += 16;
+    const action = win ? nextStage() === "reward" ? copy.common.reward : nextStage() === "end" ? copy.common.celebrate : copy.common.goToShop : copy.gameOver.trySameRun;
+    drawRevealButton(columnX, y2, columnW, action, win ? "bam" : "crack", settlementAt + 1e3, () => {
       if (win) goNext();
       else retryRound();
-    }, win ? "#3b9a36" : "#9c3b32");
+    });
+    ctx.restore();
+  }
+  function makeSettlementFalls() {
+    const rng = new a(`${run.runId}-${run.round}-fall`);
+    const ids = getRunLevels(run.runId).filter((level) => level.level <= run.round).flatMap((level) => level.tileItems.map((item) => item.cardId));
+    return shuffle(ids, rng).slice(0, 10).map((cardId) => {
+      const startX = rng.next() * viewW;
+      return {
+        cardId,
+        startX,
+        endX: startX + (rng.next() - 0.5) * 400,
+        rotation: (rng.next() - 0.5) * 720,
+        duration: 7 + rng.next() * 12,
+        delay: rng.next() * 10
+      };
+    });
+  }
+  function drawSettlementWash(win) {
+    const hue = getHueColor(win ? "bam" : "crack");
+    const top = hue(win ? "80" : "60");
+    const bottom = hue("90");
+    const linear = ctx.createLinearGradient(0, 0, 0, viewH);
+    linear.addColorStop(0, alpha(top, win ? 0.7 : 0.7));
+    linear.addColorStop(1, alpha(bottom, 0.95));
+    ctx.fillStyle = linear;
+    ctx.fillRect(0, 0, viewW, viewH);
+    const radius = Math.max(viewW, viewH) * 0.55;
+    const radial = ctx.createRadialGradient(viewW / 2, viewH / 2, 0, viewW / 2, viewH / 2, radius);
+    radial.addColorStop(0, alpha(top, 1));
+    radial.addColorStop(0.9, alpha(bottom, 0));
+    radial.addColorStop(1, alpha(bottom, 0));
+    ctx.fillStyle = radial;
+    ctx.fillRect(0, 0, viewW, viewH);
+  }
+  function drawSettlementFalls() {
+    const now = performance.now() / 1e3;
+    const width = Math.min(56, viewW * 0.14);
+    for (const fall of settlementFalls) {
+      const elapsed = (now + fall.delay) % fall.duration;
+      const t2 = elapsed / fall.duration;
+      const x2 = fall.startX + (fall.endX - fall.startX) * t2;
+      const y2 = viewH * 1.1 * t2;
+      ctx.save();
+      ctx.globalAlpha *= t2 < 0.5 ? t2 / 0.5 * 0.7 : 0.7;
+      ctx.translate(x2 + width / 2, y2 + width * TILE_RATIO / 2);
+      ctx.rotate(fall.rotation * t2 * Math.PI / 180);
+      drawLooseTile(fall.cardId, -width / 2, -(width * TILE_RATIO) / 2, width);
+      ctx.restore();
+    }
+  }
+  function revealMotion(start, duration, distance) {
+    const t2 = (performance.now() - start) / duration;
+    if (t2 <= 0) return { y: distance, scale: 0.8, alpha: 0 };
+    const eased = bounceEase(Math.min(1, t2));
+    return { y: distance * (1 - eased), scale: 0.8 + 0.2 * eased, alpha: eased };
+  }
+  function drawRevealText(label, x2, y2, w2, size, hue, shade, start, duration, distance) {
+    const motion = revealMotion(start, duration, distance);
+    ctx.save();
+    ctx.globalAlpha *= motion.alpha;
+    ctx.translate(x2 + w2 / 2, y2 + size / 2 + motion.y);
+    ctx.scale(motion.scale, motion.scale);
+    ctx.fillStyle = getHueColor(hue)(shade);
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.font = `${size}px ${FONT}`;
+    ctx.fillText(label, 0, 0, w2);
+    ctx.restore();
+  }
+  function detailCardHeight(rows) {
+    return 24 + rows * 26 + Math.max(0, rows - 1) * 8;
+  }
+  function drawDetailCard(x2, y2, w2, hue, rows, start) {
+    const h2 = detailCardHeight(rows.length);
+    const motion = revealMotion(start, 400, -30);
+    const shade = getHueColor(hue);
+    ctx.save();
+    ctx.globalAlpha *= motion.alpha;
+    ctx.translate(x2 + w2 / 2, y2 + h2 / 2 + motion.y);
+    ctx.scale(motion.scale, motion.scale);
+    ctx.translate(-(w2 / 2), -(h2 / 2));
+    const gradient = ctx.createLinearGradient(0, 0, w2, 0);
+    gradient.addColorStop(0, alpha(shade("50"), 0.4));
+    gradient.addColorStop(1, alpha(shade("50"), 0.2));
+    ctx.fillStyle = gradient;
+    roundRect(ctx, 0, 0, w2, h2, 8);
+    ctx.fill();
+    ctx.strokeStyle = alpha(shade("40"), 0.2);
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.font = `16px ${FONT}`;
+    ctx.textBaseline = "middle";
+    const valueX = Math.min(w2 * 0.72, Math.max(...rows.map((row) => ctx.measureText(row.label).width)) + 44);
+    rows.forEach((row, index) => {
+      const rowY = 12 + index * 34 + 13;
+      ctx.textAlign = "left";
+      ctx.fillStyle = shade("40");
+      ctx.fillText(row.label, 12, rowY, Math.max(20, valueX - 20));
+      ctx.fillStyle = shade("30");
+      ctx.fillText(row.value, valueX, rowY, Math.max(20, w2 - valueX - 12));
+    });
+    ctx.restore();
+    return h2;
+  }
+  function drawRevealButton(x2, y2, columnW, label, hue, start, onTap) {
+    ctx.font = `18px ${FONT}`;
+    const w2 = Math.min(columnW, Math.max(168, ctx.measureText(label).width + 48));
+    const h2 = 48;
+    const motion = revealMotion(start, 200, 24);
+    const left = x2 + (columnW - w2) / 2;
+    const shade = getHueColor(hue);
+    ctx.save();
+    ctx.globalAlpha *= motion.alpha;
+    ctx.translate(left + w2 / 2, y2 + h2 / 2 + motion.y);
+    ctx.scale(motion.scale, motion.scale);
+    ctx.translate(-(w2 / 2), -24);
+    const gradient = ctx.createLinearGradient(0, 0, 0, h2);
+    gradient.addColorStop(0, alpha(shade("50"), 0.7));
+    gradient.addColorStop(1, alpha(shade("40"), 0.9));
+    ctx.fillStyle = gradient;
+    roundRect(ctx, 0, 0, w2, h2, 16);
+    ctx.fill();
+    ctx.strokeStyle = shade("30");
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.fillStyle = shade("90");
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.font = `18px ${FONT}`;
+    ctx.fillText(label, w2 / 2, h2 / 2, w2 - 20);
+    ctx.restore();
+    if (motion.alpha > 0.4) {
+      hits.push({ x: left, y: y2 + motion.y, w: w2, h: h2, onTap });
+    }
   }
   function nextStage() {
     const level = getRunLevels(run.runId).find((item) => item.level === run.round);
@@ -9066,120 +10109,720 @@ ${copy.board5}`;
     const level = getRunLevels(run.runId).find((item) => item.level === run.round);
     rewardKey = key;
     if (!level) {
+      rewardCatalog = [];
       rewardItems = [];
       return rewardItems;
     }
     const rng = new a(key);
-    rewardItems = shuffle(T$1(level.tileItems, (item) => item.cardId), rng).slice(0, level.rewards);
+    rewardCatalog = shuffle(T$1(level.tileItems, (item) => item.cardId), rng);
+    rewardItems = rewardCatalog.slice(0, level.rewards);
     return rewardItems;
+  }
+  function rewardLabel(cardId) {
+    const copy = text();
+    const card = getCard(cardId);
+    const suitName = copy.suit[card.suit];
+    if (card.suit === "dragon" || card.suit === "rabbit" || card.suit === "element" || card.suit === "shadow") {
+      const color2 = copy.color[card.rank];
+      return fill(copy.cardName[card.suit], { color: color2 });
+    }
+    if (card.suit === "wind") {
+      const direction = copy.windDirections[card.rank];
+      return fill(copy.cardName.wind, { direction });
+    }
+    if (card.suit === "mutation" || card.suit === "gem") {
+      const named = copy.cardName[card.id];
+      if (typeof named === "string") return named;
+    }
+    return card.rank ? `${suitName} ${card.rank}` : suitName;
+  }
+  function ensureSandbox(suit) {
+    const key = `${run.runId}-${run.round}`;
+    if (sandboxKey === key) return;
+    sandboxKey = key;
+    sandboxStarted = performance.now();
+    sandboxSuit = suit;
+    play("reward");
+    const spec = SANDBOXES[suit];
+    if (!spec) {
+      sandboxDb = null;
+      sandboxGame = null;
+      sandboxTarget = 0;
+      return;
+    }
+    sandboxTarget = spec.points;
+    sandboxGame = createMutable(initialGameState("sandbox"));
+    sandboxDb = initTileDb(sandboxRecord(spec.tiles));
+  }
+  function sandboxTile(tile) {
+    var _a;
+    return {
+      id: "",
+      cardId: tile.cardId,
+      x: tile.x,
+      y: tile.y,
+      z: tile.z,
+      deleted: false,
+      selected: false,
+      material: (_a = tile.material) != null ? _a : "bone",
+      points: 0,
+      coins: 0
+    };
+  }
+  function sandboxRecord(tilesToMake) {
+    const made = {};
+    for (const tile of tilesToMake) {
+      const id = nanoid();
+      made[id] = { ...sandboxTile(tile), id };
+    }
+    return made;
+  }
+  function resetSandbox() {
+    const spec = SANDBOXES[sandboxSuit];
+    if (!spec || !sandboxDb || !sandboxGame) return;
+    sandboxDb.update(sandboxRecord(spec.tiles));
+    setMutable(sandboxGame, initialGameState("sandbox"));
+  }
+  function playSandboxTile(tileId) {
+    var _a, _b, _c, _d;
+    if (!sandboxDb || !sandboxGame || sandboxGame.endCondition) return;
+    const removed = sandboxDb.filterBy({ deleted: true }).length;
+    const dragon = (_a = sandboxGame.dragonRun) == null ? void 0 : _a.combo;
+    const phoenix = (_b = sandboxGame.phoenixRun) == null ? void 0 : _b.combo;
+    play("click");
+    selectTile({ tileDb: sandboxDb, game: sandboxGame, tileId });
+    if (sandboxDb.filterBy({ deleted: true }).length > removed) playClearCombo();
+    playRunCombo(dragon, (_c = sandboxGame.dragonRun) == null ? void 0 : _c.combo, "dragon", "grunt", "end_dragon");
+    playRunCombo(phoenix, (_d = sandboxGame.phoenixRun) == null ? void 0 : _d.combo, "phoenix", "screech", "end_phoenix");
   }
   function drawReward() {
     const copy = text();
     const picked = currentRewards();
     const level = getRunLevels(run.runId).find((item) => item.level === run.round);
     const suit = picked[0] ? getCard(picked[0].cardId).suit : "wind";
-    const explanation = suit in copy.tileDetails.explanation ? copy.tileDetails.explanation[suit] : "";
-    const box = frameBox();
-    panel(box.x, box.y, box.w, box.h);
-    ctx.fillStyle = "#3a2a1a";
+    ensureSandbox(suit);
+    drawRewardPaper();
+    const area = frameBox();
+    const motion = revealMotion(sandboxStarted, 400, -30);
+    ctx.save();
+    ctx.globalAlpha *= Math.max(1e-3, motion.alpha);
+    ctx.translate(0, motion.y);
+    const columnW = Math.min(520, area.w);
+    const x2 = area.x + (area.w - columnW) / 2;
+    let y2 = area.y + 4;
+    const title = (level == null ? void 0 : level.rewards) === 1 ? `${copy.runReward.title} ${copy.runReward.subtitle}` : copy.runReward.title;
+    ctx.fillStyle = getHueColor("dot")("40");
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.font = `32px ${FONT}`;
-    ctx.fillText(copy.runReward.title, box.x + box.w / 2, box.y + 40, box.w - 32);
-    const count = Math.max(picked.length, 1);
-    const tileW = Math.min(72, (box.w - 32) / count - 12);
-    const rowW = picked.length * (tileW + 12);
-    let tileX = box.x + (box.w - rowW) / 2;
-    picked.forEach((item) => {
-      drawLooseTile(item.cardId, tileX, box.y + 68, tileW);
-      tileX += tileW + 12;
-    });
-    const textTop = box.y + 84 + tileW * TILE_RATIO;
-    wrapText(plain(explanation), box.x + 20, textTop, box.w - 40, 26, "18px");
-    const bw = Math.min(240, box.w - 40);
-    button(box.x + (box.w - bw) / 2, box.y + box.h - 72, bw, 52, copy.common.goToShop, () => {
-      batch(() => {
-        for (const item of picked) buyTile({ run, item, deck, reward: true });
-        run.stage = "shop";
-      });
-      play("reward");
-    }, "#3b9a36");
-    if (!level) return;
-  }
-  function drawShop() {
-    var _a;
-    const copy = text();
-    const shopText = shopTutorialText();
-    if (shopText) {
-      drawOverlay(shopText, () => {
-        run.tutorialStep = Number(run.tutorialStep) + 1;
+    ctx.font = `26px ${FONT}`;
+    ctx.fillText(title, x2 + columnW / 2, y2 + 16, columnW);
+    y2 += 36;
+    ctx.fillStyle = getHueColor("dot")("50");
+    ctx.font = `22px ${FONT}`;
+    const heading = (level == null ? void 0 : level.rewards) === 1 && picked[0] ? rewardLabel(picked[0].cardId) : copy.suit[suit];
+    ctx.fillText(heading, x2 + columnW / 2, y2 + 14, columnW);
+    y2 += 36;
+    y2 += drawRewardTiles(x2, y2, columnW, rewardCatalog, new Set(picked.map((item) => item.cardId))) + 12;
+    const explanation = suit in copy.tileDetails.explanation ? plain(copy.tileDetails.explanation[suit]) : "";
+    ctx.fillStyle = getHueColor("dot")("30");
+    wrapText(explanation, x2, y2, columnW, 22, "16px", getHueColor("dot")("30"));
+    const lines = Math.max(1, explanation.split("\n").length + Math.floor(explanation.length / 28));
+    y2 += lines * 22 + 12;
+    const sandboxBottom = area.y + area.h - 68;
+    if (sandboxDb && sandboxGame && y2 < sandboxBottom - 40) {
+      drawSandbox(x2, y2, columnW, sandboxBottom - y2);
+    }
+    ctx.restore();
+    const count = sandboxStarted ? Math.max(0, 3 - Math.floor((performance.now() - sandboxStarted) / 1e3)) : 3;
+    const ready = count === 0 || !!(sandboxGame == null ? void 0 : sandboxGame.endCondition);
+    if (ready) {
+      drawRevealButton(x2, area.y + area.h - 56, columnW, copy.common.goToShop, "dot", sandboxStarted + 200, () => {
+        batch(() => {
+          for (const item of picked) buyTile({ run, item, deck, reward: true });
+          run.stage = "shop";
+        });
         play("click");
       });
-      return;
+    } else {
+      drawRewardTip(x2, area.y + area.h - 48, columnW, copy.runReward.solvePuzzle, count);
     }
-    const box = frameBox();
-    panel(box.x, box.y, box.w, box.h);
-    ctx.fillStyle = "#3a2a1a";
+  }
+  function drawRewardPaper() {
+    const image = images.get("textures/2.webp");
+    if (!(image == null ? void 0 : image.width)) {
+      ctx.fillStyle = "#f4efe4";
+      ctx.fillRect(0, 0, viewW, viewH);
+    } else {
+      for (let y2 = 0; y2 < viewH; y2 += image.height) {
+        for (let x2 = 0; x2 < viewW; x2 += image.width) paintImage(image, x2, y2, image.width, image.height);
+      }
+    }
+    const wash = ctx.createLinearGradient(0, 0, 0, viewH);
+    wash.addColorStop(0, alpha(getHueColor("dot")("60"), 0.1));
+    wash.addColorStop(1, alpha(getHueColor("dot")("60"), 0.3));
+    ctx.fillStyle = wash;
+    ctx.fillRect(0, 0, viewW, viewH);
+  }
+  function drawRewardTiles(x2, y2, w2, items, selected) {
+    if (!items.length) return 0;
+    const gap = 8;
+    const columns = Math.max(1, Math.min(items.length, Math.floor(w2 / 48)));
+    const tileW = Math.min(44, (w2 - gap * (columns - 1)) / columns);
+    const tileH = tileW * TILE_RATIO;
+    const rows = Math.ceil(items.length / columns);
+    items.forEach((item, index) => {
+      const col = index % columns;
+      const row = Math.floor(index / columns);
+      const rowW = Math.min(columns, items.length - row * columns) * tileW + (Math.min(columns, items.length - row * columns) - 1) * gap;
+      const left = x2 + (w2 - rowW) / 2;
+      const wave = Math.sin((performance.now() / 1e3 + index) % 4 / 4 * Math.PI);
+      const lifted = selected.has(item.cardId);
+      ctx.save();
+      ctx.globalAlpha *= lifted ? 1 : 0.4;
+      ctx.translate(left + col * (tileW + gap) + tileW / 2, y2 + row * (tileH + gap) + tileH / 2 - (lifted ? 8 : 4) * wave);
+      ctx.rotate((lifted ? 5 : 3) * wave * Math.PI / 180);
+      drawLooseTile(item.cardId, -tileW / 2, -tileH / 2, tileW);
+      ctx.restore();
+    });
+    return rows * tileH + (rows - 1) * gap;
+  }
+  function drawRewardTip(x2, y2, w2, label, count) {
+    const jump2 = Math.sin(performance.now() / 1e3 * Math.PI * 2) * 5;
+    const opacity2 = count >= 3 ? 0.6 : count === 2 ? 0.4 : 0.2;
+    ctx.save();
+    ctx.globalAlpha *= opacity2;
+    ctx.fillStyle = getHueColor("dot")("30");
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.font = `18px ${FONT}`;
+    ctx.fillText(`↑ ${label}`, x2 + w2 / 2, y2 + jump2, w2);
+    ctx.restore();
+  }
+  function drawSandbox(x2, y2, w2, h2) {
+    if (!sandboxDb || !sandboxGame) return;
+    const shade = getHueColor("dot");
+    ctx.fillStyle = alpha(shade("30"), 0.1);
+    roundRect(ctx, x2, y2, w2, h2, 8);
+    ctx.fill();
+    const pad = 16;
+    const header = 56;
+    const innerW = w2 - pad * 2;
+    const fitted = Math.min(innerW / (4 + TILE_RATIO / 10), Math.max(8, h2 - header - 8) / (TILE_RATIO * 2.1));
+    const tileW = Math.max(8, Math.min(48, fitted));
+    const tileH = tileW * TILE_RATIO;
+    const side = tileH / 10;
+    const spanW = tileW * 4 + side;
+    const spanH = tileH * 2 + side;
+    const originX = x2 + (w2 - spanW) / 2 + side;
+    const originY = y2 + header + Math.max(0, (h2 - header - spanH) / 2) + side;
+    drawStat(x2 + 12, y2 + 6, Math.min(120, w2 * 0.4), text().common.points, String(sandboxGame.points), "bam", "sandbox-points");
+    if (sandboxSuit === "rabbit") {
+      drawStat(x2 + w2 - Math.min(120, w2 * 0.4) - 12, y2 + 8, Math.min(120, w2 * 0.4), text().common.coins, String(sandboxGame.coins), "crack", "sandbox-coins");
+    }
+    const placeOf = (tile) => ({
+      x: originX + tile.x * tileW / 2 - tile.z * side,
+      y: originY + tile.y * tileH / 2 - tile.z * side,
+      w: tileW,
+      h: tileH,
+      z: tile.z * 100 + tile.x * 2 + tile.y * 3
+    });
+    const alive = sandboxDb.filterBy({ deleted: false }).map((tile) => ({ tile, box: placeOf(tile), fading: false }));
+    const fading = sandboxDb.filterBy({ deleted: true }).filter((tile) => {
+      var _a;
+      return ((_a = animations[tile.id]) == null ? void 0 : _a.name) === "deleted";
+    }).map((tile) => ({ tile, box: placeOf(tile), fading: true }));
+    const shown = [...alive, ...fading].sort((a2, b2) => a2.box.z - b2.box.z);
+    const shadows2 = getActiveShadows(sandboxDb);
+    for (const item of shown) {
+      if (item.fading) {
+        drawPop(item.tile, item.box, { tileDb: sandboxDb, game: sandboxGame });
+        continue;
+      }
+      const free = isFree(sandboxDb, item.tile, sandboxGame);
+      const material = getMaterial({ tile: item.tile, tileDb: sandboxDb, game: sandboxGame });
+      drawTile(item.tile, item.box, {
+        free,
+        material,
+        shadowed: shadows2.has(getCard(item.tile.cardId).suit),
+        tileDb: sandboxDb
+      });
+      if (free && !sandboxGame.endCondition) {
+        const depth = item.box.h / 10;
+        const tileId = item.tile.id;
+        hits.push({
+          x: item.box.x,
+          y: item.box.y,
+          w: item.box.w + depth,
+          h: item.box.h + depth,
+          onTap: () => playSandboxTile(tileId)
+        });
+      }
+    }
+    const result = sandboxResult();
+    if (!result) return;
+    const win = result === "win";
+    ctx.fillStyle = alpha(getHueColor(win ? "bam" : "crack")("40"), 0.8);
+    roundRect(ctx, x2, y2, w2, h2, 8);
+    ctx.fill();
+    hits.push({ x: x2, y: y2, w: w2, h: h2, onTap: () => {
+    } });
+    ctx.fillStyle = getHueColor(win ? "bam" : "crack")("90");
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.font = `22px ${FONT}`;
+    ctx.fillText(sandboxResultText(result), x2 + w2 / 2, y2 + h2 / 2 - 28, w2 - 24);
+    const label = text().runReward.playAgain;
+    const bw = Math.min(180, w2 - 32);
+    button(x2 + (w2 - bw) / 2, y2 + h2 / 2 + 8, bw, 40, label, () => resetSandbox(), win ? "#043a03" : "#3b0306");
+  }
+  function sandboxResult() {
+    if (!sandboxGame) return "";
+    if (!sandboxGame.endCondition) return "";
+    if (sandboxGame.endCondition === "no-pairs") return "no-pairs";
+    return sandboxGame.points === sandboxTarget ? "win" : "no-points";
+  }
+  function sandboxResultText(result) {
+    var _a;
+    const copy = text();
+    if (result === "win") return copy.runReward.win;
+    if (result === "no-pairs") return copy.runReward.noPairs;
+    return fill(copy.runReward.noPoints, { points: (_a = sandboxGame == null ? void 0 : sandboxGame.points) != null ? _a : 0, objective: sandboxTarget });
+  }
+  function drawShop() {
+    const copy = text();
+    rememberShop();
+    drawShopPaper();
+    const area = frameBox();
+    const nextLabel = `${fill(copy.common.roundN, { round: run.round + 1 })} ›`;
+    ctx.font = `18px ${FONT}`;
+    const buttonW = Math.min(156, Math.max(112, ctx.measureText(nextLabel).width + 28));
+    drawBoneButton(area.x + area.w - buttonW, area.y, buttonW, 40, nextLabel, continueRun);
+    const buyTop = area.y + 52;
+    const buyH = drawShopItems(area.x, buyTop, area.w);
+    drawOwnedDeck(area.x, buyTop + buyH + 10, area.w, area.y + area.h - buyTop - buyH - 10);
+    if (upgradeItem) drawUpgrade(upgradeItem);
+    else drawShopTutorial();
+  }
+  function rememberShop() {
+    const key = `${run.runId}-${run.round}`;
+    if (shopShown !== key) {
+      shopShown = key;
+      shopAt = performance.now();
+      deckScroll = 0;
+    }
+    const rowKey = `${key}-${run.reroll}`;
+    if (shopRowKey !== rowKey) {
+      shopRowKey = rowKey;
+      shopRowAt = performance.now();
+    }
+  }
+  function drawShopPaper() {
+    ctx.fillStyle = getHueColor("bone")("10");
+    ctx.fillRect(0, 0, viewW, viewH);
+    const image = images.get("textures/2.webp");
+    if (!(image == null ? void 0 : image.width)) return;
+    ctx.save();
+    ctx.globalCompositeOperation = "hard-light";
+    for (let y2 = 0; y2 < viewH; y2 += image.height) {
+      for (let x2 = 0; x2 < viewW; x2 += image.width) paintImage(image, x2, y2, image.width, image.height);
+    }
+    ctx.restore();
+  }
+  function drawShopItems(x2, y2, w2) {
+    var _a;
+    const copy = text();
+    const items = generateItems(run, getRunLevels(run.runId)).filter((item) => item == null ? void 0 : item.cardId);
+    const frozen = !!((_a = run.freeze) == null ? void 0 : _a.active);
+    const count = items.length + 2;
+    const pad = 10;
+    let gap = w2 > 560 ? 14 : 8;
+    let slotW = (w2 - pad * 2 - gap * (count - 1)) / count;
+    if (slotW < 34) {
+      gap = 4;
+      slotW = (w2 - pad * 2 - gap * (count - 1)) / count;
+    }
+    slotW = Math.min(60, Math.max(28, slotW));
+    const rowW = count * slotW + (count - 1) * gap;
+    const rowX = x2 + (w2 - rowW) / 2;
+    const tileW = Math.min(46, (slotW - 2) / (1 + TILE_RATIO / 10));
+    const tileH = tileW * TILE_RATIO;
+    const pairH = tileH * 1.1;
+    const titleH = 26;
+    const rowH = pairH + 8 + 18;
+    const rowY = y2 + pad + titleH + 14;
+    const areaH = rowY - y2 + rowH + pad;
+    ctx.fillStyle = alpha(getHueColor("crack")("70"), 0.3);
+    roundRect(ctx, x2, y2, w2, areaH, 12);
+    ctx.fill();
+    ctx.fillStyle = getHueColor("crack")("30");
     ctx.textAlign = "left";
     ctx.textBaseline = "middle";
-    ctx.font = `24px ${FONT}`;
-    ctx.fillText(`${copy.common.shop}    ${copy.common.coins} $${run.money}`, box.x + 16, box.y + 32, box.w - 32);
-    const items = generateItems(run, getRunLevels(run.runId));
-    const gridBox = { x: box.x + 16, y: box.y + 56, w: box.w - 32, h: box.h - 136 };
-    let cols = Math.max(items.length, 1);
-    while (cols > 1 && (gridBox.w - 8 * (cols - 1)) / cols < 88) cols -= 1;
-    const cells = grid(items.length, gridBox, 8, cols);
+    ctx.font = `16px ${FONT}`;
+    ctx.fillText(copy.shop.buyTiles, x2 + pad, y2 + pad + titleH / 2, w2 * 0.42);
+    ctx.font = `13px ${FONT}`;
+    const money = `$${run.money}`;
+    const pillW = Math.max(32, ctx.measureText(money).width + 14);
+    const right = x2 + w2 - pad;
+    drawCoinsPill(right - pillW, y2 + pad + (titleH - 18) / 2, money);
+    ctx.fillStyle = getHueColor("crack")("30");
+    ctx.textAlign = "right";
+    ctx.textBaseline = "middle";
+    ctx.font = `14px ${FONT}`;
+    ctx.fillText(copy.common.coins, right - pillW - 6, y2 + pad + titleH / 2);
     items.forEach((item, index) => {
-      var _a2;
-      const cell = cells[index];
-      const frozen = !!((_a2 = run.freeze) == null ? void 0 : _a2.active);
-      const disabled = frozen || item.cost > run.money || deck.size >= DECK_CAPACITY;
-      const tileW = Math.min(84, Math.max(1, cell.w - 8), Math.max(1, (cell.h - 52) / TILE_RATIO));
-      const tileX = cell.x + (cell.w - tileW) / 2;
-      drawLooseTile(item.cardId, tileX, cell.y + 4, tileW);
-      const btnW = Math.min(cell.w, Math.max(tileW, 64));
-      button(
-        cell.x + (cell.w - btnW) / 2,
-        cell.y + 10 + tileW * TILE_RATIO,
-        btnW,
-        36,
-        `$${item.cost}`,
-        () => onShopItem(item),
-        disabled ? "#b3ad9b" : "#9c3b32"
-      );
+      const same = deck.filterBy({ cardId: item.cardId });
+      const upgrading = getCard(item.cardId).colors.some((color2) => getNextMaterial(same, color2) !== "bone");
+      drawShopSlot({
+        id: item.id,
+        index,
+        x: rowX + index * (slotW + gap),
+        y: rowY,
+        w: slotW,
+        h: rowH,
+        tileW,
+        pairH,
+        disabled: frozen || item.cost > run.money || deck.size >= DECK_CAPACITY,
+        frozen,
+        selected: (upgradeItem == null ? void 0 : upgradeItem.id) === item.id,
+        pulse: upgrading && !frozen,
+        cost: item.cost,
+        onTap: () => onShopItem(item),
+        spotlight: run.tutorialStep === 1 && index === 0,
+        paint: (left, top, fade) => drawTilePair(item.cardId, left, top, tileW, "bone", fade)
+      });
     });
-    spreadButtons(
-      [
-        {
-          label: `刷新 $${REROLL_COST}`,
-          fill: run.money < REROLL_COST ? "#b3ad9b" : "#2c80ef",
-          onTap: () => rerollShop()
-        },
-        {
-          label: ((_a = run.freeze) == null ? void 0 : _a.active) ? "已冻结" : "冻结",
-          fill: "#4c4635",
-          onTap: () => freezeShop()
-        },
-        {
-          label: fill(copy.common.roundN, { round: run.round + 1 }),
-          fill: "#3b9a36",
-          onTap: () => continueRun()
-        }
-      ],
-      { x: box.x + 16, y: box.y + box.h - 64, w: box.w - 32, h: 48 }
-    );
-    if (upgradeItem) drawUpgrade(upgradeItem);
+    const action = (offset, id, hue, kind, cost, disabled, selected, onTap, spotlight) => {
+      drawShopSlot({
+        id,
+        index: items.length + offset,
+        x: rowX + (items.length + offset) * (slotW + gap),
+        y: rowY,
+        w: slotW,
+        h: rowH,
+        tileW,
+        pairH,
+        disabled,
+        frozen: false,
+        selected,
+        pulse: false,
+        cost,
+        onTap,
+        spotlight,
+        paint: (left, top) => drawShopIcon(left, top, tileW, tileH, hue, kind)
+      });
+    };
+    action(0, "reroll", "bam", "dice", REROLL_COST, run.money < REROLL_COST, false, () => rerollShop(), run.tutorialStep === 2);
+    action(1, "freeze", "dot", "snow", 0, false, frozen, () => freezeShop(), run.tutorialStep === 3);
+    return areaH;
   }
-  function shopTutorialText() {
+  function drawShopSlot(slot) {
+    const bob = shopBob(slot.index);
+    const slide = shopSlide(slot.index);
+    const tilt = slot.selected ? 0 : tiltOf(slot.id) + bob.rot;
+    const scale = (slot.selected ? 1.12 : 1) * (slot.pulse ? 1 + 0.045 * Math.sin(performance.now() / 220) : 1);
+    const fade = slot.disabled ? 0.72 : 1;
+    const visualW = slot.tileW * (1 + TILE_RATIO / 10);
+    const left = slot.x + (slot.w - visualW) / 2;
+    ctx.save();
+    ctx.globalAlpha = fade;
+    const cx = slot.x + slot.w / 2;
+    const cy = slot.y + slot.pairH / 2;
+    ctx.translate(cx + slide, cy + bob.dy);
+    ctx.rotate(tilt * Math.PI / 180);
+    ctx.scale(scale, scale);
+    ctx.translate(-cx, -cy);
+    slot.paint(left, slot.y, fade);
+    if (slot.frozen) {
+      ctx.globalAlpha = 0.34 * fade;
+      ctx.fillStyle = "#8ec0ea";
+      roundRect(ctx, slot.x, slot.y - 2, slot.w, slot.pairH + 4, 8);
+      ctx.fill();
+    }
+    ctx.globalAlpha = fade;
+    const cost = `$${slot.cost}`;
+    ctx.font = `13px ${FONT}`;
+    const pillW = Math.max(28, ctx.measureText(cost).width + 14);
+    drawCoinsPill(slot.x + (slot.w - pillW) / 2, slot.y + slot.pairH + 8, cost);
+    ctx.restore();
+    hits.push({ x: slot.x, y: slot.y, w: slot.w, h: slot.h, onTap: slot.onTap });
+    if (!slot.spotlight) return;
+    noteTutorialFocus({ x: slot.x - 4, y: slot.y - 8, w: slot.w + 8, h: slot.h + 10 }, () => {
+      drawShopSlot({ ...slot, spotlight: false });
+    });
+  }
+  function drawOwnedDeck(x2, y2, w2, h2) {
+    if (h2 < 36) return;
+    const copy = text();
+    ctx.fillStyle = alpha(getHueColor("dot")("70"), 0.3);
+    roundRect(ctx, x2, y2, w2, h2, 12);
+    ctx.fill();
+    const pad = 10;
+    ctx.fillStyle = getHueColor("dot")("30");
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    ctx.font = `16px ${FONT}`;
+    ctx.fillText(
+      `${copy.common.yourDeck} (${deck.all.length * 2} / ${DECK_CAPACITY})`,
+      x2 + pad,
+      y2 + 18,
+      w2 - pad * 2
+    );
+    const view2 = { x: x2 + pad, y: y2 + 34, w: w2 - pad * 2, h: Math.max(0, h2 - 44) };
+    deckView = view2;
+    const owned = sortedDeckTiles();
+    if (!owned.length || view2.h < 8) {
+      deckScrollMax = 0;
+      return;
+    }
+    const gapX = 2;
+    const gapY = 6;
+    const tileW = Math.max(22, Math.min(40, (view2.w - 6 * gapX) / 7 / (1 + TILE_RATIO / 10)));
+    const spanW = tileW * (1 + TILE_RATIO / 10);
+    const spanH = tileW * TILE_RATIO * 1.1;
+    const cols = Math.max(1, Math.floor((view2.w + gapX) / (spanW + gapX)));
+    const rows = Math.ceil(owned.length / cols);
+    const contentH = rows * spanH + Math.max(0, rows - 1) * gapY;
+    deckScrollMax = Math.max(0, contentH - view2.h);
+    deckScroll = Math.min(deckScroll, deckScrollMax);
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(view2.x, view2.y, view2.w, view2.h);
+    ctx.clip();
+    owned.forEach((tile, index) => {
+      var _a;
+      const col = index % cols;
+      const row = Math.floor(index / cols);
+      const px = view2.x + col * (spanW + gapX);
+      const py = view2.y + row * (spanH + gapY) - deckScroll;
+      if (py > view2.y + view2.h + 8 || py + spanH < view2.y - 8) return;
+      const fall = deckFall(index, spanW, spanH);
+      if ((fall == null ? void 0 : fall.alpha) === 0) return;
+      ctx.save();
+      if (fall) {
+        ctx.translate(px + spanW / 2, py + spanH / 2);
+        ctx.translate(fall.dx, fall.dy);
+        ctx.scale(fall.scale, fall.scale);
+        ctx.translate(-(px + spanW / 2), -(py + spanH / 2));
+      }
+      drawTilePair(tile.cardId, px, py, tileW, tile.material, (_a = fall == null ? void 0 : fall.alpha) != null ? _a : 1);
+      ctx.restore();
+    });
+    ctx.restore();
+    if (deckScrollMax > 0) {
+      const thumbH = Math.max(28, view2.h * (view2.h / contentH));
+      const thumbY = view2.y + (view2.h - thumbH) * (deckScroll / deckScrollMax);
+      ctx.fillStyle = alpha(getHueColor("dot")("30"), 0.55);
+      roundRect(ctx, view2.x + view2.w - 4, thumbY, 3, thumbH, 2);
+      ctx.fill();
+    }
+  }
+  function sortedDeckTiles() {
+    const order = {};
+    getRunLevels(run.runId).forEach((level, index) => {
+      for (const item of level.tileItems) {
+        const suit = getCard(item.cardId).suit;
+        if (!(suit in order)) order[suit] = index;
+      }
+    });
+    return [...deck.all].sort((a2, b2) => {
+      var _a, _b;
+      const left = getCard(a2.cardId);
+      const right = getCard(b2.cardId);
+      const orderDelta = ((_a = order[left.suit]) != null ? _a : 99) - ((_b = order[right.suit]) != null ? _b : 99);
+      if (orderDelta !== 0) return orderDelta;
+      if (left.suit !== right.suit) return left.suit < right.suit ? -1 : 1;
+      if (left.rank === right.rank) return 0;
+      return left.rank < right.rank ? -1 : 1;
+    });
+  }
+  function drawTilePair(cardId, x2, y2, width, material = "bone", fade = 1) {
+    const side = width * TILE_RATIO / 10;
+    drawLooseTile(cardId, x2 + side, y2 + side, width, material, fade);
+    drawLooseTile(cardId, x2, y2, width, material, fade);
+  }
+  function drawShopIcon(x2, y2, tileW, tileH, hue, kind) {
+    const size = Math.min(tileW, 45);
+    const ix = x2 + (tileW - size) / 2;
+    const iy = y2 + Math.max(0, (tileH - size) / 2);
+    const shade = getHueColor(hue);
+    const gradient = ctx.createLinearGradient(ix, iy, ix, iy + size);
+    gradient.addColorStop(0, alpha(shade("50"), 0.65));
+    gradient.addColorStop(1, alpha(shade("40"), 0.95));
+    ctx.fillStyle = gradient;
+    roundRect(ctx, ix, iy, size, size, 8);
+    ctx.fill();
+    ctx.strokeStyle = shade("30");
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    const ink = shade("90");
+    if (kind === "dice") drawDice(ix + size / 2, iy + size / 2, size, ink);
+    else drawSnowflake(ix + size / 2, iy + size / 2, size, ink);
+  }
+  function drawDice(cx, cy, size, ink) {
+    ctx.save();
+    ctx.strokeStyle = ink;
+    ctx.fillStyle = ink;
+    ctx.lineWidth = Math.max(1.2, size * 0.06);
+    const arm = size * 0.22;
+    roundRect(ctx, cx - arm, cy - arm, arm * 2, arm * 2, 3);
+    ctx.stroke();
+    const radius = Math.max(1, size * 0.055);
+    const step = arm * 0.5;
+    for (const [dx, dy] of [
+      [-step, -step],
+      [step, -step],
+      [0, 0],
+      [-step, step],
+      [step, step]
+    ]) {
+      ctx.beginPath();
+      ctx.arc(cx + dx, cy + dy, radius, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+  function drawSnowflake(cx, cy, size, ink) {
+    ctx.save();
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = Math.max(1.2, size * 0.07);
+    ctx.lineCap = "round";
+    const arm = size * 0.34;
+    for (let i2 = 0; i2 < 6; i2++) {
+      const angle = i2 / 6 * Math.PI * 2 - Math.PI / 2;
+      const x2 = cx + Math.cos(angle) * arm;
+      const y2 = cy + Math.sin(angle) * arm;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+      const bx = cx + Math.cos(angle) * arm * 0.62;
+      const by = cy + Math.sin(angle) * arm * 0.62;
+      for (const turn of [-0.7, 0.7]) {
+        ctx.beginPath();
+        ctx.moveTo(bx, by);
+        ctx.lineTo(
+          bx + Math.cos(angle + turn) * arm * 0.28,
+          by + Math.sin(angle + turn) * arm * 0.28
+        );
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+  function drawCoinsPill(x2, y2, label) {
+    const crack = getHueColor("crack");
+    ctx.font = `13px ${FONT}`;
+    const w2 = Math.max(28, ctx.measureText(label).width + 14);
+    const h2 = 18;
+    const gradient = ctx.createLinearGradient(x2, y2, x2, y2 + h2);
+    gradient.addColorStop(0, alpha(crack("50"), 0.85));
+    gradient.addColorStop(1, alpha(crack("40"), 0.95));
+    ctx.fillStyle = gradient;
+    roundRect(ctx, x2, y2, w2, h2, 9);
+    ctx.fill();
+    ctx.strokeStyle = crack("30");
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.fillStyle = crack("90");
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(label, x2 + w2 / 2, y2 + h2 / 2);
+    return w2;
+  }
+  function drawBoneButton(x2, y2, w2, h2, label, onTap) {
+    const shade = getHueColor("bone");
+    const gradient = ctx.createLinearGradient(x2, y2, x2, y2 + h2);
+    gradient.addColorStop(0, alpha(shade("60"), 0.9));
+    gradient.addColorStop(1, alpha(shade("50"), 0.98));
+    ctx.fillStyle = gradient;
+    roundRect(ctx, x2, y2, w2, h2, 10);
+    ctx.fill();
+    ctx.strokeStyle = shade("30");
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.fillStyle = shade("90");
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.font = `18px ${FONT}`;
+    ctx.fillText(label, x2 + w2 / 2, y2 + h2 / 2, w2 - 16);
+    hits.push({ x: x2, y: y2, w: w2, h: h2, onTap });
+  }
+  function shopBob(index) {
+    const phase = ((performance.now() / 1e3 - index) % 4 + 4) % 4;
+    const wave = Math.sin(phase / 4 * Math.PI);
+    return { dy: -5 * wave, rot: 3 * wave };
+  }
+  function shopSlide(index) {
+    const t2 = (performance.now() - shopRowAt - index * 50) / 100;
+    if (t2 >= 1) return 0;
+    if (t2 <= 0) return -36;
+    return -36 * (1 - t2);
+  }
+  function tiltOf(id) {
+    let value = shopTilt.get(id);
+    if (value === void 0) {
+      value = 5 - Math.random() * 10;
+      shopTilt.set(id, value);
+    }
+    return value;
+  }
+  function deckFall(index, spanW, spanH) {
+    const t2 = (performance.now() - shopAt - index * 15) / 400;
+    if (t2 >= 1) return null;
+    if (t2 <= 0) return { dx: -spanW * 0.45, dy: -spanH * 0.65, scale: 1.3, alpha: 0 };
+    const eased = bounceEase(Math.min(1, t2));
+    return {
+      dx: -spanW * 0.45 * (1 - eased),
+      dy: -spanH * 0.65 * (1 - eased),
+      scale: 1.3 - 0.3 * eased,
+      alpha: Math.min(1, Math.max(0, eased))
+    };
+  }
+  function shopTutorialLines() {
     const copy = text().tutorial;
     const step = run.tutorialStep;
-    if (step === 1) return plain(copy.shop1);
-    if (step === 2) return plain(copy.shop2);
-    if (step === 3) return plain(copy.shop3);
-    if (step === 4) {
-      return [copy.material1, copy.material.b, copy.material.g, copy.material.r, copy.material.k].join("\n");
-    }
-    return "";
+    if (step === 1) return [copy.shop1];
+    if (step === 2) return [copy.shop2];
+    if (step === 3) return [copy.shop3];
+    if (step === 4) return [copy.material1];
+    return [];
+  }
+  function drawShopTutorial() {
+    const lines = shopTutorialLines();
+    if (!lines.length) return;
+    const tail = run.tutorialStep === 4 ? 116 : 0;
+    drawTutorialWash(`shop-${run.tutorialStep}`, lines, () => {
+      run.tutorialStep = Number(run.tutorialStep) + 1;
+    }, tail, run.tutorialStep === 4 ? (y2) => drawMaterialLesson(y2) : void 0);
+  }
+  function drawMaterialLesson(y2) {
+    drawFusionRow(y2, ["bone", "bone", "bone", "topaz"]);
+    drawFusionRow(y2 + 62, ["topaz", "topaz", "topaz", "sapphire"]);
+  }
+  function drawFusionRow(y2, materials) {
+    const tileW = 32;
+    const tileH = tileW * TILE_RATIO;
+    const gap = 6;
+    const markW = 16;
+    const total = materials.length * tileW + (materials.length - 1) * (gap * 2 + markW);
+    let x2 = (viewW - total) / 2;
+    materials.forEach((material, index) => {
+      if (index > 0) {
+        ctx.fillStyle = getHueColor("bone")("10");
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.font = `22px ${FONT}`;
+        ctx.fillText(index === materials.length - 1 ? "=" : "+", x2 + gap + markW / 2, y2 + tileH / 2);
+        x2 += gap * 2 + markW;
+      }
+      ctx.save();
+      ctx.translate(x2 + tileW / 2, y2 + tileH / 2);
+      ctx.rotate(5 * Math.PI / 180);
+      ctx.translate(-32 / 2, -46.22222222222222 / 2);
+      drawLooseTile("dot1", 0, 0, tileW, material);
+      ctx.restore();
+      x2 += tileW;
+    });
   }
   function onShopItem(item) {
     var _a;
@@ -9286,30 +10929,199 @@ ${copy.board5}`;
       play("click");
     }, "#3b9a36");
   }
-  function drawLooseTile(cardId, x2, y2, width) {
+  function drawLooseTile(cardId, x2, y2, width, material = "bone", fade = 1) {
     var _a;
     const height = width * TILE_RATIO;
     const image = (_a = images.get(`tiles/${cardId}.webp`)) != null ? _a : images.get(`tiles/${cardId}1.webp`);
-    drawTileBlock(x2, y2, width, height, "bone");
+    drawTileBlock(x2, y2, width, height, material, fade);
     if (image == null ? void 0 : image.width) {
       const padX = Math.max(1, width * 0.05);
       const padY = padX * TILE_RATIO;
+      ctx.save();
+      ctx.globalAlpha = fade;
       paintImage(image, x2 + padX, y2 + padY, width - padX * 2, height - padY * 2);
+      ctx.restore();
     }
   }
-  function drawOverlay(message, onTap, reserve = 0) {
-    const area = frameBox();
-    ctx.fillStyle = "rgba(255,250,243,0.82)";
+  function noteTutorialFocus(box, paint) {
+    tutorialHighlight = box;
+    tutorialReplay = paint;
+  }
+  function noteTutorial(key) {
+    if (tutorialKey === key) return;
+    tutorialKey = key;
+    tutorialAt = performance.now();
+  }
+  function tutorialTextBias() {
+    if (!tutorialHighlight) return 0;
+    const mid = tutorialHighlight.y + tutorialHighlight.h / 2;
+    if (mid < viewH * 0.38) return viewH * 0.06;
+    if (mid > viewH * 0.62) return -viewH * 0.08;
+    return 0;
+  }
+  function tutorialPieces(source) {
+    const pieces = [];
+    const pattern = /<span class=\{\{(\w+)\}\}>([\s\S]*?)<\/span>/g;
+    let cursor = 0;
+    let match = pattern.exec(source);
+    while (match) {
+      const index = match.index;
+      if (index > cursor) pieces.push({ text: source.slice(cursor, index) });
+      const name = match[1];
+      const hue = name === "crackClass" ? "crack" : name === "bamClass" ? "bam" : name === "dotClass" ? "dot" : void 0;
+      if (match[2]) pieces.push({ text: match[2], hue });
+      cursor = index + match[0].length;
+      match = pattern.exec(source);
+    }
+    if (cursor < source.length) pieces.push({ text: source.slice(cursor) });
+    return pieces;
+  }
+  function wrapTutorial(pieces, maxWidth) {
+    const tokens = [];
+    for (const piece of pieces) {
+      for (const part of piece.text.split(/(\s+)/)) {
+        if (!part) continue;
+        if (ctx.measureText(part).width <= maxWidth) {
+          tokens.push({ text: part, hue: piece.hue });
+          continue;
+        }
+        let rest = part;
+        while (rest) {
+          let count = rest.length;
+          while (count > 1 && ctx.measureText(rest.slice(0, count)).width > maxWidth) count -= 1;
+          tokens.push({ text: rest.slice(0, count), hue: piece.hue });
+          rest = rest.slice(count);
+        }
+      }
+    }
+    const lines = [];
+    let current = [];
+    let width = 0;
+    const flush = () => {
+      while (current[0] && !current[0].text.trim()) current.shift();
+      while (current.length && !current[current.length - 1].text.trim()) current.pop();
+      if (!current.length) {
+        width = 0;
+        return;
+      }
+      lines.push({
+        pieces: current,
+        width: current.reduce((sum, piece) => sum + ctx.measureText(piece.text).width, 0)
+      });
+      current = [];
+      width = 0;
+    };
+    for (const token of tokens) {
+      const tokenWidth = ctx.measureText(token.text).width;
+      if (width > 0 && width + tokenWidth > maxWidth) flush();
+      if (!token.text.trim() && !current.length) continue;
+      current.push(token);
+      width += tokenWidth;
+    }
+    flush();
+    return lines;
+  }
+  function drawTutorialCopy(paragraphs, maxWidth, tail) {
+    const size = viewW >= 800 ? 40 : viewW >= 520 ? 32 : 24;
+    const lineH = size * 1.3;
+    const gap = viewW >= 520 ? 32 : 24;
+    ctx.font = `${size}px ${FONT}`;
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    const blocks = paragraphs.map((paragraph) => wrapTutorial(tutorialPieces(paragraph), maxWidth));
+    const textH = blocks.reduce((sum, lines) => sum + Math.max(lines.length, 1) * lineH, 0) + gap * Math.max(0, blocks.length - 1);
+    const total = textH + (tail > 0 ? 20 + tail : 0);
+    let y2 = (viewH - total) / 2 + tutorialTextBias();
+    if (tutorialHighlight && y2 < tutorialHighlight.y + tutorialHighlight.h + 16 && y2 + textH > tutorialHighlight.y - 16) {
+      const above = tutorialHighlight.y - 24 - total;
+      y2 = above >= 16 ? above : tutorialHighlight.y + tutorialHighlight.h + 24;
+    }
+    y2 = Math.max(16, Math.min(y2, Math.max(16, viewH - total - 16)));
+    const top = y2;
+    const bone = getHueColor("bone")("10");
+    blocks.forEach((lines, blockIndex) => {
+      if (blockIndex > 0) y2 += gap;
+      for (const line of lines) {
+        let x2 = (viewW - line.width) / 2;
+        for (const piece of line.pieces) {
+          ctx.fillStyle = piece.hue ? getHueColor(piece.hue)("40") : bone;
+          ctx.fillText(piece.text, x2, y2 + lineH / 2);
+          x2 += ctx.measureText(piece.text).width;
+        }
+        y2 += lineH;
+      }
+    });
+    const widths = blocks.flatMap((lines) => lines.map((line) => line.width));
+    const used = widths.length ? Math.max(...widths) : maxWidth;
+    const boxW = Math.min(maxWidth, Math.max(used, 40));
+    return { x: (viewW - boxW) / 2, y: top, w: boxW, h: textH };
+  }
+  function drawTutorialArrow(target, textBox) {
+    const tx = target.x + target.w / 2;
+    const ty = target.y + target.h / 2;
+    const fromX = textBox.x + textBox.w / 2;
+    const fromY = textBox.y + textBox.h / 2;
+    const dx = tx - fromX;
+    const dy = ty - fromY;
+    const len = Math.hypot(dx, dy) || 1;
+    const ux = dx / len;
+    const uy = dy / len;
+    const exit = Math.min(
+      Math.abs(ux) < 1e-3 ? Number.POSITIVE_INFINITY : textBox.w / 2 / Math.abs(ux),
+      Math.abs(uy) < 1e-3 ? Number.POSITIVE_INFINITY : textBox.h / 2 / Math.abs(uy)
+    );
+    const startX = fromX + ux * (exit + 12);
+    const startY = fromY + uy * (exit + 12);
+    const pull = Math.min(34, len * 0.16);
+    const endX = tx - ux * pull;
+    const endY = ty - uy * pull;
+    if (Math.hypot(endX - startX, endY - startY) < 18) return;
+    const bend = Math.min(64, Math.hypot(endX - startX, endY - startY) * 0.22);
+    const cx = (startX + endX) / 2 - uy * bend;
+    const cy = (startY + endY) / 2 + ux * bend;
+    ctx.save();
+    ctx.strokeStyle = "#222221";
+    ctx.fillStyle = "#222221";
+    ctx.lineWidth = 5;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(startX, startY);
+    ctx.quadraticCurveTo(cx, cy, endX, endY);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(startX, startY, 4.5, 0, Math.PI * 2);
+    ctx.fill();
+    const tangent = Math.hypot(endX - cx, endY - cy) || 1;
+    const hx = (endX - cx) / tangent;
+    const hy = (endY - cy) / tangent;
+    ctx.beginPath();
+    ctx.moveTo(endX + hx * 2, endY + hy * 2);
+    ctx.lineTo(endX - hx * 16 - hy * 8, endY - hy * 16 + hx * 8);
+    ctx.lineTo(endX - hx * 16 + hy * 8, endY - hy * 16 - hx * 8);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+  function drawTutorialWash(key, paragraphs, onTap, tail = 0, paintTail) {
+    noteTutorial(key);
+    const fade = easeInOut(Math.min(1, (performance.now() - tutorialAt) / 1e3));
+    ctx.save();
+    ctx.globalAlpha = fade;
+    const cx = viewW / 2;
+    const cy = viewH / 2;
+    const radius = Math.max(viewW, viewH) * 0.72;
+    const wash = ctx.createRadialGradient(cx, cy, radius * 0.18, cx, cy, radius);
+    wash.addColorStop(0, "rgba(255,255,255,0.95)");
+    wash.addColorStop(0.3, "rgba(255,255,255,0.95)");
+    wash.addColorStop(1, "rgba(255,255,255,0.6)");
+    ctx.fillStyle = wash;
     ctx.fillRect(0, 0, viewW, viewH);
-    const lines = message.split("\n").length;
-    const w2 = Math.min(area.w, 480);
-    const h2 = Math.min(area.h - 8, Math.max(160, lines * 28 + 48 + reserve));
-    const x2 = area.x + (area.w - w2) / 2;
-    const y2 = area.y + Math.max(0, (area.h - h2) / 2);
-    panel(x2, y2, w2, h2);
-    wrapText(message, x2 + 20, y2 + 20, w2 - 40, 28, "20px");
+    const textBox = drawTutorialCopy(paragraphs, Math.min(640, Math.max(120, viewW - 64)), tail);
+    if (paintTail) paintTail(textBox.y + textBox.h + 20);
+    if (tutorialHighlight) drawTutorialArrow(tutorialHighlight, textBox);
+    ctx.restore();
     hits.push({ x: 0, y: 0, w: viewW, h: viewH, onTap });
-    return { x: x2, y: y2, w: w2, h: h2 };
+    tutorialReplay == null ? void 0 : tutorialReplay();
   }
   function panel(x2, y2, w2, h2) {
     ctx.fillStyle = "rgba(255,250,243,0.92)";

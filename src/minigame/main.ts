@@ -1,10 +1,13 @@
+import { assetUrl } from "./assetUrl"
 import { en } from "@/i18n/en"
 import { es } from "@/i18n/es"
 import { resolveLocale } from "@/i18n/locale"
 import { zh } from "@/i18n/zh"
 import {
   type Tile,
+  type TileDb,
   getActiveShadows,
+  initTileDb,
   getCard,
   getMaterial,
   getAvailablePairs,
@@ -17,13 +20,22 @@ import {
   mapGetHeight,
   mapGetLevels,
   mapGetWidth,
+  isWind,
   opacity,
   selectTile,
 } from "@/lib/game"
-import { getHueColor, hueFromMaterial } from "@/styles/colors"
+import {
+  type AccentHue,
+  alpha as hueAlpha,
+  getHueColor,
+  hueFromColor,
+  hueFromMaterial,
+} from "@/styles/colors"
 import { shuffle } from "@/lib/rand"
 import { createGlobalState } from "@/state/globalState"
-import { createGameState, initialGameState } from "@/state/gameState"
+import { type Game, createGameState, initialGameState } from "@/state/gameState"
+import { createMutable } from "solid-js/store"
+import { SANDBOXES, type SandboxTile } from "./rewardSandbox"
 import { setMutable } from "@/state/persistantMutable"
 import {
   type TileItem,
@@ -45,8 +57,13 @@ import { createTileState, initializeTileState } from "@/state/tileState"
 import { nanoid } from "nanoid"
 import Rand from "rand-seed"
 import { uniqueBy } from "remeda"
-import { batch, createRoot } from "solid-js"
-import { bindVolumes, play, playMusic, syncMusicVolume } from "./audio"
+import { batch, createEffect, createRoot } from "solid-js"
+import {
+  animations,
+  DELETED_DURATION,
+  FLOATING_NUMBER_DURATION,
+} from "@/state/animationState"
+import { bindVolumes, play, playMusic, preloadSounds, syncMusicVolume } from "./audio"
 
 const TILE_RATIO = 13 / 9
 const DECK_CAPACITY = 163
@@ -93,9 +110,30 @@ let helpStep = 0
 let upgradeItem: TileItem | null = null
 let rewardKey = ""
 let rewardItems: TileItem[] = []
+let rewardCatalog: TileItem[] = []
+let sandboxKey = ""
+let sandboxStarted = 0
+let sandboxSuit = ""
+let sandboxTarget = 0
+let sandboxDb: TileDb | null = null
+let sandboxGame: Game | null = null
 let hits: Hit[] = []
 let boardCache: BoardMetrics | null = null
 let lastTap = 0
+let deckView: Box | null = null
+let deckScroll = 0
+let deckScrollMax = 0
+let deckDragging = false
+let deckLastY = 0
+let shopShown = ""
+let shopAt = 0
+let shopRowKey = ""
+let shopRowAt = 0
+const shopTilt = new Map<string, number>()
+let tutorialHighlight: Box | null = null
+let tutorialReplay: (() => void) | null = null
+let tutorialKey = ""
+let tutorialAt = 0
 const images = new Map<string, WechatMinigame.Image>()
 
 let run: ReturnType<typeof createRunState>
@@ -138,9 +176,6 @@ function boot() {
   wx.onTouchStart((event) => {
     const touch = event.touches[0]
     if (!touch || !booted) return
-    const now = Date.now()
-    if (now - lastTap < 280) return
-    lastTap = now
     const x = touch.x ?? touch.clientX
     const y = touch.y ?? touch.clientY
     const hit = [...hits]
@@ -149,11 +184,39 @@ function boot() {
         (box) =>
           x >= box.x && x <= box.x + box.w && y >= box.y && y <= box.y + box.h,
       )
+    if (
+      !hit &&
+      !upgradeItem &&
+      deckView &&
+      x >= deckView.x &&
+      x <= deckView.x + deckView.w &&
+      y >= deckView.y &&
+      y <= deckView.y + deckView.h
+    ) {
+      deckDragging = true
+      deckLastY = y
+      return
+    }
+    const now = Date.now()
+    if (now - lastTap < 280) return
+    lastTap = now
     if (!hit) {
       upgradeItem = null
       return
     }
     hit.onTap()
+  })
+
+  wx.onTouchMove((event) => {
+    if (!deckDragging) return
+    const touch = event.touches[0]
+    if (!touch) return
+    const y = touch.y ?? touch.clientY
+    deckScroll = Math.min(deckScrollMax, Math.max(0, deckScroll - (y - deckLastY)))
+    deckLastY = y
+  })
+  wx.onTouchEnd(() => {
+    deckDragging = false
   })
 }
 
@@ -165,17 +228,18 @@ function loadAssets(name: string) {
         const image = wx.createImage()
         image.onload = () => {}
         image.onerror = () => {}
-        image.src = `package-assets/${packed}`
+        image.src = assetUrl(packed)
         images.set(file, image)
       }
       try {
-        const family = wx.loadFont("fonts/BraveGates.ttf")
+        const family = wx.loadFont(assetUrl("fonts/BraveGates.ttf"))
         if (family) {
           FONT = `"${family}", "Microsoft YaHei", "PingFang SC", sans-serif`
         }
       } catch {
         // 字体只在主包白名单内可加载，失败时继续用系统字体。
       }
+      preloadSounds()
       createRoot(startGame)
     },
     fail(err) {
@@ -211,6 +275,7 @@ function startGame() {
     if (run.stage !== "game" || game.pause || game.endCondition) return
     game.time += 1
   }, 1000)
+  watchBoardEffects()
   requestAnimationFrame(frame)
 }
 
@@ -305,7 +370,7 @@ function drawLoading() {
   ctx.textAlign = "center"
   ctx.textBaseline = "middle"
   ctx.font = `28px ${FONT}`
-  ctx.fillText("Whatajong", viewW / 2, viewH / 2 - 36)
+  ctx.fillText("消除屋", viewW / 2, viewH / 2 - 36)
   ctx.font = `18px ${FONT}`
   ctx.fillText(status, viewW / 2, viewH / 2 + 8)
   ctx.fillStyle = "#e4d3b4"
@@ -327,7 +392,11 @@ function drawLoading() {
 function draw() {
   hits = []
   boardCache = null
-  const song = view === "play" && run.stage === "game" ? "game" : "music"
+  deckView = null
+  tutorialHighlight = null
+  tutorialReplay = null
+  const playing = view === "play" && run.stage === "game" && !game.endCondition
+  const song = playing ? "game" : "music"
   playMusic(song)
   drawCover(view === "play" ? backgroundFile() : "backgrounds/0.webp")
   if (view === "home") drawHome()
@@ -389,7 +458,7 @@ function drawHome() {
   ctx.textAlign = "center"
   ctx.textBaseline = "middle"
   ctx.font = `48px ${FONT}`
-  ctx.fillText("Whatajong", box.x + box.w / 2, box.y + box.h * 0.16, box.w - 32)
+  ctx.fillText("消除屋", box.x + box.w / 2, box.y + box.h * 0.16, box.w - 32)
   const copy = text()
   const buttonH = Math.min(64, Math.max(44, box.h * 0.1))
   const buttonW = box.w - 48
@@ -570,6 +639,7 @@ function beginRun(seed: string) {
   })
   upgradeItem = null
   rewardKey = ""
+  sandboxKey = ""
   view = "play"
   play("click")
 }
@@ -592,15 +662,11 @@ function drawPlay() {
     return
   }
   advanceBoardTutorial()
-  drawHud()
+  updateShake()
   drawBoard()
-  const tutorial = boardTutorialText()
-  if (tutorial) {
-    drawOverlay(tutorial, () => {
-      game.tutorialStep = (game.tutorialStep ?? 0) + 1
-      play("click")
-    })
-  }
+  drawComboBanner()
+  drawHud()
+  if (!game.endCondition) drawBoardTutorial()
   if (game.endCondition) drawGameOver()
 }
 
@@ -638,133 +704,326 @@ function advanceBoardTutorial() {
   }
 }
 
-function boardTutorialText() {
+function boardTutorialLines() {
   const copy = text().tutorial
   const step = game.tutorialStep
-  if (step === 1) return plain(copy.tiles1)
-  if (step === 2) return `${copy.tiles2}\n${copy.tiles3}`
-  if (step === 5) return plain(copy.board1)
-  if (step === 6) return `${plain(copy.board2)}\n${copy.board3}`
-  if (step === 7) return `${plain(copy.board4)}\n${copy.board5}`
-  return ""
+  if (step === 1) return [copy.tiles1]
+  if (step === 2) return [copy.tiles2, copy.tiles3]
+  if (step === 5) return [copy.board1]
+  if (step === 6) return [copy.board2, copy.board3]
+  if (step === 7) return [copy.board4, copy.board5]
+  return []
 }
 
-function drawHud() {
-  const labels = hudLabels()
-  const metrics = boardMetrics()
-  if (metrics.axis === "vertical" && metrics.top && metrics.bottom) {
-    drawTopBar(metrics.top, labels)
-    layoutChips([labels.points, labels.coins, labels.moves], metrics.bottom, "end")
-    return
-  }
-  if (metrics.sideBar) drawSideHud(metrics.sideBar, labels)
+function drawBoardTutorial() {
+  const lines = boardTutorialLines()
+  if (!lines.length) return
+  drawTutorialWash(`board-${game.tutorialStep}`, lines, () => {
+    game.tutorialStep = (game.tutorialStep ?? 0) + 1
+  })
 }
 
-function hudLabels() {
-  const copy = text()
-  const round = getRoundFor(run)
-  const penalty = getPenalty(game.time, round)
-  const total = game.points - penalty
-  return {
-    round: fill(copy.common.roundN, { round: run.round }),
-    points: `${copy.common.points} ${total}/${round.pointObjective}`,
-    coins: `${copy.common.coins} ${game.coins}`,
-    moves: `${copy.common.moves} ${countMoves()}`,
-    close: copy.common.close,
-    restart: copy.settings.restart,
-  }
-}
+const TOP_CHROME = 56
+const BOTTOM_CHROME = 116
+const SIDE_CHROME = 156
+const STAT_ANIM = 200
+const statAnims = new Map<string, { value: string; at: number }>()
 
 function leaveBoard() {
   view = "home"
   play("click")
 }
 
-function drawTopBar(
-  box: Box,
-  labels: { round: string; close: string; restart: string },
-) {
-  const btnH = Math.min(40, Math.max(28, box.h - 8))
-  const y = box.y + Math.max(0, Math.min(8, box.h - btnH))
-  const gap = 6
-  const closeW = Math.min(72, Math.max(56, box.w * 0.2))
-  const restartW = Math.min(64, Math.max(44, box.w * 0.16))
-  button(box.x, y, closeW, btnH, labels.close, leaveBoard, "#4c4635")
-  button(box.x + closeW + gap, y, restartW, btnH, labels.restart, retryRound, "#9c3b32")
-  const used = closeW + restartW + gap * 2
-  layoutChips(
-    [labels.round],
-    { x: box.x + used, y, w: Math.max(8, box.w - used), h: btnH },
-    "start",
-  )
+function moveUrgency() {
+  const pairs = countMoves()
+  const alive = tiles.filterBy({ deleted: false }).length
+  if (alive <= 6) return "normal" as const
+  if (pairs <= 1) return "urgent" as const
+  if (pairs <= 2) return "moderate" as const
+  if (pairs <= 3) return "mild" as const
+  return "normal" as const
 }
 
-function drawSideHud(
-  box: Box,
-  labels: { round: string; points: string; coins: string; moves: string; close: string; restart: string },
-) {
-  const btnH = Math.min(42, box.h * 0.1)
-  const gap = 8
-  button(box.x, box.y, box.w, btnH, labels.close, leaveBoard, "#4c4635")
-  button(box.x, box.y + btnH + gap, box.w / 2, btnH, labels.restart, retryRound, "#9c3b32")
-  const used = btnH * 2 + gap
-  layoutChips(
-    [labels.round, labels.points, labels.coins, labels.moves],
-    { x: box.x, y: box.y + used + 8, w: box.w, h: Math.max(8, box.h - used - 8) },
-    "start",
-  )
-}
-
-function layoutChips(labels: string[], box: Box, anchor: "start" | "end") {
-  if (box.w < 8 || box.h < 8 || labels.length === 0) return
-  const gap = 6
-  const fontPx = box.w < 120 ? 14 : 16
-  ctx.font = `${fontPx}px ${FONT}`
-  const widths = labels.map((label) =>
-    Math.min(box.w, Math.max(fontPx * 2, ctx.measureText(label).width + fontPx)),
-  )
-  const rows: { label: string; w: number }[][] = []
-  let current: { label: string; w: number }[] = []
-  let used = 0
-  labels.forEach((label, index) => {
-    const w = widths[index]!
-    const next = used + (current.length ? gap : 0) + w
-    if (current.length > 0 && next > box.w + 0.5) {
-      rows.push(current)
-      current = [{ label, w }]
-      used = w
-      return
-    }
-    current.push({ label, w })
-    used = current.length === 1 ? w : next
-  })
-  if (current.length > 0) rows.push(current)
-  const rowH = Math.min(36, Math.max(22, (box.h - gap * (rows.length - 1)) / rows.length))
-  const totalH = rows.length * rowH + gap * (rows.length - 1)
-  let y = anchor === "end" ? box.y + box.h - totalH : box.y
-  if (y < box.y) y = box.y
-  for (const row of rows) {
-    const rowW = row.reduce((sum, item) => sum + item.w, 0) + gap * (row.length - 1)
-    let x = box.w < 140 ? box.x : box.x + Math.max(0, (box.w - rowW) / 2)
-    for (const item of row) {
-      const w = Math.min(item.w, box.x + box.w - x)
-      statChip(x, y, w, rowH, item.label)
-      x += w + gap
-    }
-    y += rowH + gap
+function statClock(key: string, value: string) {
+  const now = performance.now()
+  const prev = statAnims.get(key)
+  if (!prev || prev.value !== value) {
+    statAnims.set(key, { value, at: now })
+    return now
   }
+  return prev.at
 }
 
-function statChip(x: number, y: number, w: number, h: number, label: string) {
-  if (w < 4 || h < 4) return
-  ctx.fillStyle = "rgba(255,250,243,0.9)"
+function bounceEase(t: number) {
+  const stops: [number, number][] = [
+    [0, 0],
+    [0.255, 0.417],
+    [0.494, 0.867],
+    [0.577, 1],
+    [0.651, 0.925],
+    [0.686, 0.908],
+    [0.722, 0.902],
+    [0.782, 0.916],
+    [0.921, 0.988],
+    [1, 1],
+  ]
+  const u = Math.min(1, Math.max(0, t))
+  for (let i = 1; i < stops.length; i++) {
+    const [x0, y0] = stops[i - 1]!
+    const [x1, y1] = stops[i]!
+    if (u <= x1) return y0 + ((y1 - y0) * (u - x0)) / (x1 - x0)
+  }
+  return 1
+}
+
+function easeInOut(t: number) {
+  const u = Math.min(1, Math.max(0, t))
+  return u < 0.5 ? 2 * u * u : 1 - (-2 * u + 2) ** 2 / 2
+}
+
+function drawHud() {
+  const metrics = boardMetrics()
+  if (metrics.axis === "vertical" && metrics.top && metrics.bottom) {
+    drawCornerHud(metrics.top, metrics.bottom)
+    return
+  }
+  if (metrics.sideBar) drawSideStats(metrics.sideBar)
+}
+
+function drawCornerHud(top: Box, bottom: Box) {
+  const copy = text()
+  const round = getRoundFor(run)
+  const btnH = Math.min(36, Math.max(28, top.h - 8))
+  const y = top.y + Math.max(0, (top.h - btnH) / 2)
+  const gap = 6
+  const closeW = Math.min(72, Math.max(56, top.w * 0.18))
+  const restartW = Math.min(64, Math.max(44, top.w * 0.14))
+  button(top.x, y, closeW, btnH, copy.common.close, leaveBoard, "#4c4635")
+  button(top.x + closeW + gap, y, restartW, btnH, copy.settings.restart, retryRound, "#9c3b32")
+  const badgeW = Math.min(128, Math.max(84, top.w * 0.34))
+  const badgeX = top.x + top.w - badgeW
+  const badgeY = top.y + Math.max(0, (top.h - 48) / 2)
+  drawRoundBadge(badgeX, badgeY, badgeW, round)
+
+  const pad = 8
+  const colW = Math.min(140, (bottom.w - pad * 2 - 12) / 2)
+  const leftX = bottom.x + pad
+  const rightX = bottom.x + bottom.w - pad - colW
+  const statY = bottom.y + 2
+  const leftH = drawPointTime(leftX, statY, colW)
+  const rightH = drawCoinMoves(rightX, statY, colW)
+  const step = game.tutorialStep
+  if (step === 1) noteTutorialFocus({ x: badgeX, y: badgeY, w: badgeW, h: 48 }, () => drawRoundBadge(badgeX, badgeY, badgeW, round))
+  if (step === 5) noteTutorialFocus({ x: leftX, y: statY, w: colW, h: leftH }, () => drawPointTime(leftX, statY, colW))
+  if (step === 6 || step === 7) noteTutorialFocus({ x: rightX, y: statY, w: colW, h: rightH }, () => drawCoinMoves(rightX, statY, colW))
+}
+
+function drawSideStats(box: Box) {
+  const copy = text()
+  const round = getRoundFor(run)
+  const btnH = 34
+  const gap = 8
+  button(box.x, box.y, box.w, btnH, copy.common.close, leaveBoard, "#4c4635")
+  button(box.x, box.y + btnH + gap, box.w / 2, btnH, copy.settings.restart, retryRound, "#9c3b32")
+  let y = box.y + btnH * 2 + gap + 10
+  const badgeW = Math.min(box.w, 140)
+  const badgeY = y
+  drawRoundBadge(box.x, badgeY, badgeW, round)
+  y += 56
+  const colW = Math.min(140, box.w)
+  const pointY = y
+  const pointH = drawPointTime(box.x, pointY, colW)
+  const coinY = pointY + pointH + 6
+  const coinH = drawCoinMoves(box.x, coinY, colW)
+  const step = game.tutorialStep
+  if (step === 1) noteTutorialFocus({ x: box.x, y: badgeY, w: badgeW, h: 48 }, () => drawRoundBadge(box.x, badgeY, badgeW, round))
+  if (step === 5) noteTutorialFocus({ x: box.x, y: pointY, w: colW, h: pointH }, () => drawPointTime(box.x, pointY, colW))
+  if (step === 6 || step === 7) noteTutorialFocus({ x: box.x, y: coinY, w: colW, h: coinH }, () => drawCoinMoves(box.x, coinY, colW))
+}
+
+function drawPointTime(x: number, y: number, w: number) {
+  const copy = text()
+  const round = getRoundFor(run)
+  const timeValue = game.time * round.timerPoints
+  const shownTime = Math.floor(timeValue)
+  let cursor = y
+  cursor += drawStat(x, cursor, w, copy.common.points, String(game.points), "bam", "points") + 6
+  cursor += drawStat(x, cursor, w, game.pause ? copy.common.paused : copy.common.penalty, String(shownTime), "black", "time", {
+    bar: timeValue - shownTime,
+    glow: game.pause ? "paused" : undefined,
+  })
+  return cursor - y
+}
+
+function drawCoinMoves(x: number, y: number, w: number) {
+  const copy = text()
+  const urgency = moveUrgency()
+  const moveHue: AccentHue = urgency === "urgent" ? "crack" : urgency === "normal" ? "dot" : "bone"
+  let cursor = y
+  cursor += drawStat(x, cursor, w, copy.common.coins, String(game.coins), "crack", "coins") + 6
+  cursor += drawStat(x, cursor, w, copy.common.moves, String(countMoves()), moveHue, `moves-${moveHue}`, {
+    glow: urgency === "normal" ? undefined : urgency,
+  })
+  return cursor - y
+}
+
+function drawRoundBadge(
+  x: number,
+  y: number,
+  w: number,
+  round: ReturnType<typeof getRoundFor>,
+) {
+  const titleH = 22
+  const valueH = 26
+  const h = titleH + valueH
+  const dot = getHueColor("dot")
+  ctx.save()
   roundRect(ctx, x, y, w, h, 8)
-  ctx.fill()
-  ctx.fillStyle = "#3a2a1a"
+  ctx.clip()
+  ctx.fillStyle = dot("30")
+  ctx.fillRect(x, y, w, titleH)
+  ctx.fillStyle = dot("90")
+  ctx.fillRect(x, y + titleH, w, valueH)
+  ctx.fillStyle = dot("90")
   ctx.textAlign = "center"
   ctx.textBaseline = "middle"
-  ctx.font = `${Math.max(12, Math.min(16, h * 0.46))}px ${FONT}`
-  ctx.fillText(label, x + w / 2, y + h / 2, Math.max(0, w - 10))
+  ctx.font = `14px ${FONT}`
+  ctx.fillText(fill(text().common.roundN, { round: run.round }), x + w / 2, y + titleH / 2, w - 8)
+  ctx.fillStyle = dot("30")
+  ctx.font = `bold 18px ${FONT}`
+  ctx.fillText(String(round.pointObjective), x + w / 2, y + titleH + valueH / 2, w - 12)
+  ctx.restore()
+  ctx.strokeStyle = dot("30")
+  ctx.lineWidth = 2
+  roundRect(ctx, x + 1, y + 1, w - 2, h - 2, 7)
+  ctx.stroke()
+}
+
+function drawStat(
+  x: number,
+  y: number,
+  w: number,
+  label: string,
+  value: string,
+  hue: AccentHue,
+  key: string,
+  extra?: { bar?: number; glow?: "paused" | "mild" | "moderate" | "urgent" },
+) {
+  const labelH = 18
+  const pillH = 28
+  const h = labelH + 4 + pillH
+  const started = statClock(key, value)
+  const elapsed = performance.now() - started
+  const pop = easeInOut(Math.min(1, elapsed / STAT_ANIM))
+  if (extra?.glow === "paused") drawUrgencyGlow(x + w / 2, y + h / 2, "paused")
+  if (extra?.glow && extra.glow !== "paused") drawUrgencyGlow(x + w, y + h, extra.glow)
+  ctx.save()
+  ctx.globalAlpha = 0.8 + 0.2 * pop
+  ctx.translate(x + w / 2, y + h / 2 - 5 * (1 - pop))
+  ctx.scale(1.1 - 0.1 * pop, 1.1 - 0.1 * pop)
+  ctx.translate(-w / 2, -h / 2)
+  ctx.fillStyle = getHueColor(hue)("30")
+  ctx.textAlign = "center"
+  ctx.textBaseline = "middle"
+  ctx.font = `14px ${FONT}`
+  ctx.fillText(label, w / 2, labelH / 2, w)
+  drawPill(0, labelH + 4, w, pillH, hue, value, started, extra?.bar)
+  ctx.restore()
+  return h
+}
+
+function drawPill(
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  hue: AccentHue,
+  value: string,
+  started: number,
+  bar?: number,
+) {
+  const shade = getHueColor(hue)
+  ctx.save()
+  roundRect(ctx, x, y, w, h, 8)
+  ctx.clip()
+  if (bar && bar > 0) {
+    ctx.fillStyle = "#000"
+    ctx.fillRect(x, y, w * Math.min(1, bar), h)
+  }
+  const gradient = ctx.createLinearGradient(x, y, x, y + h)
+  gradient.addColorStop(0, hueAlpha(shade("50"), 0.8))
+  gradient.addColorStop(1, hueAlpha(shade("40"), 0.9))
+  ctx.fillStyle = gradient
+  ctx.fillRect(x, y, w, h)
+  ctx.restore()
+  ctx.strokeStyle = shade("30")
+  ctx.lineWidth = 1
+  roundRect(ctx, x + 0.5, y + 0.5, w - 1, h - 1, 8)
+  ctx.stroke()
+  ctx.strokeStyle = hueAlpha(shade("30"), 0.18)
+  ctx.lineWidth = 3
+  roundRect(ctx, x - 1.5, y - 1.5, w + 3, h + 3, 10)
+  ctx.stroke()
+  drawFallingValue(value, x + w / 2, y + h / 2, w - 12, started)
+}
+
+function drawFallingValue(value: string, x: number, y: number, maxW: number, started: number) {
+  ctx.save()
+  ctx.fillStyle = "#fffaf3"
+  ctx.textAlign = "left"
+  ctx.textBaseline = "middle"
+  ctx.font = "bold 18px " + FONT
+  const width = ctx.measureText(value).width
+  const scale = width > maxW ? maxW / width : 1
+  ctx.translate(x, y)
+  ctx.scale(scale, scale)
+  let cursor = -width / 2
+  const chars = [...value]
+  const now = performance.now()
+  chars.forEach((char, index) => {
+    const charW = ctx.measureText(char).width
+    const local = (now - started - index * 100) / STAT_ANIM
+    let offsetY = 0
+    let charScale = 1
+    let alpha = 1
+    if (local >= 0 && local < 1) {
+      const eased = bounceEase(local)
+      offsetY = -10 * (1 - eased)
+      charScale = 1.5 - 0.5 * eased
+      alpha = 0.8 + 0.2 * eased
+    }
+    ctx.save()
+    ctx.globalAlpha *= alpha
+    ctx.translate(cursor + charW / 2, offsetY)
+    ctx.scale(charScale, charScale)
+    ctx.fillText(char, -charW / 2, 0)
+    ctx.restore()
+    cursor += charW
+  })
+  ctx.restore()
+}
+
+function drawUrgencyGlow(
+  x: number,
+  y: number,
+  kind: "paused" | "mild" | "moderate" | "urgent",
+) {
+  const wave = Math.sin((Math.PI * (performance.now() % 1500)) / 1500)
+  const radius = 110 * (0.9 + 0.1 * wave)
+  const strength = kind === "urgent" ? 0.3 : kind === "mild" ? 0.1 : 0.2
+  const color =
+    kind === "urgent"
+      ? getHueColor("crack")("60")
+      : kind === "paused"
+        ? getHueColor("black")("60")
+        : getHueColor("bone")("60")
+  const gradient = ctx.createRadialGradient(x, y, 0, x, y, radius)
+  gradient.addColorStop(0, hueAlpha(color, strength * (1 - wave)))
+  gradient.addColorStop(1, hueAlpha(color, 0))
+  ctx.fillStyle = gradient
+  ctx.beginPath()
+  ctx.arc(x, y, radius, 0, Math.PI * 2)
+  ctx.fill()
 }
 
 function countMoves() {
@@ -784,35 +1043,18 @@ function boardMetrics(): BoardMetrics {
     const tileW = Math.max(1, Math.min(maxW / unitsW, maxH / unitsH))
     return { tileW, spanW: unitsW * tileW, spanH: unitsH * tileW }
   }
-  const full = pack(area.w, area.h)
-  const slackW = area.w - full.spanW
-  const slackH = area.h - full.spanH
-  let axis: BoardMetrics["axis"]
-  let packed = full
-  if (slackH >= 88) {
-    axis = "vertical"
-  } else if (slackW >= 96) {
-    axis = "horizontal"
-  } else {
-    const vertical = pack(area.w, Math.max(1, area.h - 88))
-    const horizontal = pack(Math.max(1, area.w - 96), area.h)
-    if (vertical.tileW >= horizontal.tileW) {
-      axis = "vertical"
-      packed = vertical
-    } else {
-      axis = "horizontal"
-      packed = horizontal
-    }
-  }
+  const vertical = pack(area.w, Math.max(1, area.h - TOP_CHROME - BOTTOM_CHROME))
+  const horizontal = pack(Math.max(1, area.w - SIDE_CHROME), area.h)
+  const axis: BoardMetrics["axis"] = vertical.tileW >= horizontal.tileW ? "vertical" : "horizontal"
+  const packed = axis === "vertical" ? vertical : horizontal
   const tileW = packed.tileW
   const tileH = tileW * TILE_RATIO
   const side = tileH / 10
   const pad = depth * side
-  const freeW = Math.max(0, area.w - packed.spanW)
-  const freeH = Math.max(0, area.h - packed.spanH)
   if (axis === "vertical") {
-    const visualLeft = area.x + freeW / 2
-    const visualTop = area.y + freeH / 2
+    const middleH = area.h - TOP_CHROME - BOTTOM_CHROME
+    const visualLeft = area.x + Math.max(0, (area.w - packed.spanW) / 2)
+    const visualTop = area.y + TOP_CHROME + Math.max(0, (middleH - packed.spanH) / 2)
     boardCache = {
       tileW,
       tileH,
@@ -820,12 +1062,12 @@ function boardMetrics(): BoardMetrics {
       originX: visualLeft + pad,
       originY: visualTop + pad,
       axis,
-      top: { x: area.x, y: area.y, w: area.w, h: freeH / 2 },
-      bottom: { x: area.x, y: visualTop + packed.spanH, w: area.w, h: freeH / 2 },
+      top: { x: area.x, y: area.y, w: area.w, h: TOP_CHROME },
+      bottom: { x: area.x, y: area.y + area.h - BOTTOM_CHROME, w: area.w, h: BOTTOM_CHROME },
     }
     return boardCache
   }
-  const visualTop = area.y + freeH / 2
+  const visualTop = area.y + Math.max(0, (area.h - packed.spanH) / 2)
   boardCache = {
     tileW,
     tileH,
@@ -833,59 +1075,411 @@ function boardMetrics(): BoardMetrics {
     originX: area.x + pad,
     originY: visualTop + pad,
     axis,
-    sideBar: { x: area.x + packed.spanW, y: area.y, w: freeW, h: area.h },
+    sideBar: { x: area.x + area.w - SIDE_CHROME, y: area.y, w: SIDE_CHROME, h: area.h },
   }
   return boardCache
 }
 
+const effectStarts = new Map<string, number>()
+const windSpawned = new Set<string>()
+const specks: {
+  x: number
+  y: number
+  vx: number
+  vy: number
+  life: number
+  max: number
+  size: number
+  alpha: number
+}[] = []
+let shakeX = 0
+let shakeY = 0
+let shakeUntil = 0
+let comboShake = 0
+let speckClock = 0
+
+function effectAge(id: string) {
+  const now = performance.now()
+  let start = effectStarts.get(id)
+  if (start === undefined) {
+    start = now
+    effectStarts.set(id, start)
+  }
+  return now - start
+}
+
+function updateShake() {
+  const now = performance.now()
+  if (now < shakeUntil) {
+    const mag = Math.min(7, comboShake)
+    shakeX = Math.sin(now / 30) * mag
+    shakeY = Math.cos(now / 25) * mag
+  } else {
+    shakeX = 0
+    shakeY = 0
+  }
+}
+
+const CLEAR_VOICES = [
+  "great",
+  "nice",
+  "super",
+  "awesome",
+  "amazing",
+  "unreal",
+  "fantastic",
+  "legendary",
+] as const
+let clearClock = 0
+let clearStreak = 0
+
+function chooseTile(tileId: string) {
+  const removed = tiles.filterBy({ deleted: true }).length
+  const dragon = game.dragonRun?.combo
+  const phoenix = game.phoenixRun?.combo
+  selectTile({ tileDb: tiles, game, tileId })
+  if (tiles.filterBy({ deleted: true }).length > removed) playClearCombo()
+  playRunCombo(dragon, game.dragonRun?.combo, "dragon", "grunt", "end_dragon")
+  playRunCombo(phoenix, game.phoenixRun?.combo, "phoenix", "screech", "end_phoenix")
+}
+
+function playClearCombo() {
+  const now = Date.now()
+  if (!clearClock || now - clearClock > 3000) clearStreak = 0
+  else {
+    clearStreak += 1
+    const voice = CLEAR_VOICES[clearStreak - 3]
+    if (voice) play(voice)
+  }
+  clearClock = now
+}
+
+function playRunCombo(
+  prev: number | undefined,
+  combo: number | undefined,
+  start: string,
+  hit: string,
+  end: string,
+) {
+  if (combo) play("thunder")
+  if (prev === undefined && combo !== undefined) play(start)
+  else if (prev && combo === undefined) play(end)
+  else if (combo && prev && combo > prev) {
+    comboShake = combo
+    shakeUntil = performance.now() + 200
+    play(hit)
+  }
+}
+
+function watchBoardEffects() {
+  createEffect((prevPairs: number) => {
+    const pairs = getAvailablePairs(tiles, game).length
+    const alive = tiles.filterBy({ deleted: false }).length
+    if (alive > 6) {
+      if (prevPairs > 1 && pairs === 1) play("alarm3")
+      else if (prevPairs > 2 && pairs === 2) play("alarm2")
+      else if (prevPairs > 3 && pairs === 3) play("alarm1")
+    }
+    return pairs
+  }, getAvailablePairs(tiles, game).length)
+}
+
 function place(tile: Tile, metrics: ReturnType<typeof boardMetrics>): Placed {
   return {
-    x: metrics.originX + (tile.x * metrics.tileW) / 2 - tile.z * metrics.side,
-    y: metrics.originY + (tile.y * metrics.tileH) / 2 - tile.z * metrics.side,
+    x: metrics.originX + (tile.x * metrics.tileW) / 2 - tile.z * metrics.side + shakeX,
+    y: metrics.originY + (tile.y * metrics.tileH) / 2 - tile.z * metrics.side + shakeY,
     w: metrics.tileW,
     h: metrics.tileH,
     z: tile.z * 100 + tile.x * 2 + tile.y * 3,
   }
 }
 
+function deletionPose(age: number) {
+  const t = Math.min(1, age / DELETED_DURATION)
+  if (t < 0.2) {
+    const u = t / 0.2
+    return { scaleX: 1 + 0.05 * u, scaleY: 1 - 0.1 * u, alpha: 1 - 0.1 * u, lift: 0 }
+  }
+  if (t < 0.5) {
+    const u = (t - 0.2) / 0.3
+    return {
+      scaleX: 1.05 - 0.15 * u,
+      scaleY: 0.9 + 0.15 * u,
+      alpha: 0.9 - 0.4 * u,
+      lift: 0,
+    }
+  }
+  const u = (t - 0.5) / 0.5
+  return {
+    scaleX: 0.9 - 0.6 * u,
+    scaleY: 1.05 - 0.05 * u,
+    alpha: 0.5 * (1 - u),
+    lift: 10 * u,
+  }
+}
+
+function spawnWind(direction: string) {
+  for (let i = 0; i < 48; i++) {
+    const z = Math.random()
+    let vx = (Math.random() - 0.5) * 40
+    let vy = 40 + Math.random() * 70
+    if (direction === "n") vy = -(90 + Math.random() * 110)
+    if (direction === "s") vy = 90 + Math.random() * 110
+    if (direction === "e") {
+      vx = 90 + Math.random() * 110
+      vy = (Math.random() - 0.5) * 40
+    }
+    if (direction === "w") {
+      vx = -(90 + Math.random() * 110)
+      vy = (Math.random() - 0.5) * 40
+    }
+    specks.push({
+      x: Math.random() * viewW,
+      y: Math.random() * viewH,
+      vx,
+      vy,
+      life: 0,
+      max: 1000 + (1 - z) * 1000,
+      size: 4 + z * 8,
+      alpha: 0.25 + z * 0.55,
+    })
+  }
+  if (specks.length > 80) specks.splice(0, specks.length - 80)
+}
+
+function drawSpecks() {
+  const now = performance.now()
+  const dt = speckClock ? Math.min(0.05, (now - speckClock) / 1000) : 0.016
+  speckClock = now
+  ctx.save()
+  for (let i = specks.length - 1; i >= 0; i--) {
+    const speck = specks[i]!
+    speck.life += dt * 1000
+    speck.x += speck.vx * dt
+    speck.y += speck.vy * dt
+    if (speck.life >= speck.max) {
+      specks.splice(i, 1)
+      continue
+    }
+    ctx.globalAlpha = speck.alpha * (1 - speck.life / speck.max)
+    ctx.fillStyle = "#f7f1e4"
+    ctx.beginPath()
+    ctx.arc(speck.x, speck.y, speck.size / 2, 0, Math.PI * 2)
+    ctx.fill()
+  }
+  ctx.restore()
+}
+
+function paintFrame(
+  file: string,
+  frame: number,
+  frames: number,
+  dx: number,
+  dy: number,
+  size: number,
+) {
+  const image = images.get(file)
+  if (!image || image.width <= 0 || image.height <= 0 || size <= 0) return
+  const index = Math.max(0, Math.min(frames - 1, frame))
+  const sw = image.width / frames
+  ctx.drawImage(
+    image as unknown as CanvasImageSource,
+    index * sw,
+    0,
+    sw,
+    image.height,
+    dx,
+    dy,
+    size,
+    size,
+  )
+}
+
+function pruneEffects() {
+  for (const id of effectStarts.keys()) {
+    const name = animations[id]?.name
+    if (name !== "deleted" && name !== "shake") effectStarts.delete(id)
+  }
+}
+
+function drawPop(tile: Tile, box: Placed, board: { tileDb: TileDb; game: Game } = { tileDb: tiles, game }) {
+  const age = effectAge(tile.id)
+  if (age > FLOATING_NUMBER_DURATION) return
+  if (isWind(tile.cardId) && !windSpawned.has(tile.id)) {
+    windSpawned.add(tile.id)
+    spawnWind(String(getCard(tile.cardId).rank))
+  }
+  const pose = deletionPose(age)
+  ctx.save()
+  ctx.translate(box.x + box.w / 2, box.y + box.h / 2 - pose.lift)
+  ctx.scale(pose.scaleX, pose.scaleY)
+  ctx.translate(-(box.x + box.w / 2), -(box.y + box.h / 2))
+  const material = getMaterial({ tile, tileDb: board.tileDb, game: board.game })
+  drawTile(tile, box, { free: true, material, shadowed: false, fade: pose.alpha, tileDb: board.tileDb })
+  ctx.restore()
+
+  if (age < FLOATING_NUMBER_DURATION / 2) {
+    const frames = 64
+    const frame = Math.min(frames - 1, Math.floor((age / (FLOATING_NUMBER_DURATION / 2)) * frames))
+    ctx.save()
+    ctx.globalCompositeOperation = "screen"
+    ctx.globalAlpha = age < 200 ? 0.35 + age / 200 * 0.65 : 1
+    paintFrame("sprites/smoke.webp", frame, frames, box.x - box.w / 2, box.y, box.w * 2)
+    ctx.restore()
+  }
+
+  const rise = (age / FLOATING_NUMBER_DURATION) * box.h * 1.6
+  const fade = 1 - age / FLOATING_NUMBER_DURATION
+  const cx = box.x + box.w / 2
+  let scoreY = box.y + box.h / 2 - rise
+  ctx.save()
+  ctx.globalAlpha = fade
+  ctx.textAlign = "center"
+  ctx.textBaseline = "middle"
+  ctx.font = `bold ${Math.max(14, box.h * 0.28)}px ${FONT}`
+  if (tile.points) {
+    drawScorePill(`+${tile.points}`, cx, scoreY, "#3b9a36")
+    scoreY -= box.h * 0.42
+  }
+  if (tile.coins) drawScorePill(`+${tile.coins}`, cx, scoreY, "#d94b44")
+  ctx.restore()
+}
+
+function drawScorePill(label: string, x: number, y: number, fill: string) {
+  const width = ctx.measureText(label).width + 16
+  const height = 22
+  ctx.fillStyle = fill
+  roundRect(ctx, x - width / 2, y - height / 2, width, height, 11)
+  ctx.fill()
+  ctx.fillStyle = "#fffaf3"
+  ctx.fillText(label, x, y)
+}
+
+function drawComboBanner() {
+  const dragon = game.dragonRun
+  const phoenix = game.phoenixRun
+  if (!dragon && !phoenix) return
+  const top = Math.max(12, safeTop) + 50
+  if (dragon) {
+    const hue = hueFromColor(dragon.color)
+    drawRunWash(getHueColor(hue)("60"), Math.min(0.9, 0.2 + dragon.combo * 0.1))
+    drawMuzzles(top, hue)
+    drawRunLabel(text().common.dragonRun, dragon.combo, getHueColor(hue)("40"), top)
+  }
+  if (phoenix) {
+    if (!dragon) drawRunWash(getHueColor("bone")("60"), Math.min(0.9, 0.2 + phoenix.combo * 0.1))
+    const y = dragon ? top + 46 : top
+    if (phoenix.number) {
+      ctx.save()
+      ctx.globalAlpha = 0.45
+      ctx.fillStyle = getHueColor("bone")("40")
+      ctx.textAlign = "center"
+      ctx.textBaseline = "middle"
+      ctx.font = `64px ${FONT}`
+      ctx.fillText(String(phoenix.number), viewW / 2, y - 36)
+      ctx.restore()
+    }
+    drawRunLabel(text().common.phoenixRun, phoenix.combo, getHueColor("bone")("40"), y)
+  }
+}
+
+function drawRunWash(color: string, alpha: number) {
+  const gradient = ctx.createLinearGradient(0, 0, 0, viewH * 0.5)
+  gradient.addColorStop(0, withAlpha(color, alpha))
+  gradient.addColorStop(1, withAlpha(color, 0))
+  ctx.fillStyle = gradient
+  ctx.fillRect(0, 0, viewW, viewH * 0.5)
+}
+
+function drawMuzzles(y: number, hue: ReturnType<typeof hueFromColor>) {
+  const size = Math.min(120, viewW * 0.24)
+  const frame = Math.floor(performance.now() / 50) % 16
+  ctx.save()
+  if (hue === "black") ctx.globalAlpha = 0.35
+  paintFrame("sprites/muzzle.webp", frame, 16, viewW * 0.08, y - size * 0.35, size)
+  ctx.translate(viewW * 0.92, y - size * 0.35)
+  ctx.scale(-1, 1)
+  paintFrame("sprites/muzzle.webp", frame, 16, 0, 0, size)
+  ctx.restore()
+}
+
+function drawRunLabel(label: string, combo: number, color: string, y: number) {
+  const pulse = 0.98 + Math.sin(performance.now() / 160) * 0.02
+  const textLabel = `${label} x${combo}`
+  ctx.save()
+  ctx.translate(viewW / 2, y)
+  ctx.scale(pulse, pulse)
+  ctx.font = `bold 22px ${FONT}`
+  ctx.textAlign = "center"
+  ctx.textBaseline = "middle"
+  const width = ctx.measureText(textLabel).width + 28
+  ctx.fillStyle = withAlpha(color, 0.85)
+  roundRect(ctx, -width / 2, -16, width, 32, 12)
+  ctx.fill()
+  ctx.fillStyle = "#fffaf3"
+  ctx.fillText(textLabel, 0, 0)
+  ctx.restore()
+}
+
+function withAlpha(hex: string, alpha: number) {
+  const value = Math.round(Math.min(1, Math.max(0, alpha)) * 255)
+    .toString(16)
+    .padStart(2, "0")
+  return hex.length === 7 ? `${hex}${value}` : hex
+}
+
 function drawBoard() {
+  pruneEffects()
   const metrics = boardMetrics()
   const shadows = getActiveShadows(tiles)
   const alive = tiles
     .filterBy({ deleted: false })
-    .map((tile) => ({ tile, box: place(tile, metrics) }))
-    .sort((a, b) => a.box.z - b.box.z)
+    .map((tile) => ({ tile, box: place(tile, metrics), fading: false }))
+  const fading = tiles
+    .filterBy({ deleted: true })
+    .filter((tile) => animations[tile.id]?.name === "deleted")
+    .map((tile) => ({ tile, box: place(tile, metrics), fading: true }))
+  const shown = [...alive, ...fading].sort((a, b) => a.box.z - b.box.z)
 
-  for (const item of alive) {
+  for (const item of shown) {
+    if (item.fading) {
+      drawPop(item.tile, item.box)
+      continue
+    }
+    const shake = animations[item.tile.id]?.name === "shake"
+    const box = shake
+      ? { ...item.box, x: item.box.x + Math.sin(effectAge(item.tile.id) / 25) * 5 }
+      : item.box
     const free = isFree(tiles, item.tile, game)
     const material = getMaterial({ tile: item.tile, tileDb: tiles, game })
     const suit = getCard(item.tile.cardId).suit
-    drawTile(item.tile, item.box, {
+    drawTile(item.tile, box, {
       free,
       material,
       shadowed: shadows.has(suit),
     })
-    if (free && !game.endCondition && !boardTutorialText()) {
-      const depth = item.box.h / 10
+    if (free && !game.endCondition && !boardTutorialLines().length) {
+      const depth = box.h / 10
       hits.push({
-        x: item.box.x,
-        y: item.box.y,
-        w: item.box.w + depth,
-        h: item.box.h + depth,
+        x: box.x,
+        y: box.y,
+        w: box.w + depth,
+        h: box.h + depth,
         onTap: () => {
           if (!isFree(tiles, item.tile, game)) return
           play("click")
-          selectTile({ tileDb: tiles, game, tileId: item.tile.id })
+          chooseTile(item.tile.id)
         },
       })
     }
   }
+  drawSpecks()
 }
 
-function faceFile(tile: Tile, free: boolean) {
+function faceFile(tile: Tile, free: boolean, tileDb: TileDb = tiles) {
   if (isElement(tile.cardId)) return `tiles/${tile.cardId}${free ? 1 : 2}.webp`
   if (isTaijitu(tile.cardId)) {
-    return `tiles/${tile.cardId}${isTaijituActive(tile, tiles) ? 2 : 1}.webp`
+    return `tiles/${tile.cardId}${isTaijituActive(tile, tileDb) ? 2 : 1}.webp`
   }
   return `tiles/${tile.cardId}.webp`
 }
@@ -923,6 +1517,7 @@ function drawTileBlock(
   w: number,
   h: number,
   material: ReturnType<typeof getMaterial>,
+  fade = 1,
 ) {
   const depth = h / 10
   const radius = Math.max(2, Math.min(w / 10, h / 2))
@@ -935,7 +1530,7 @@ function drawTileBlock(
   side.addColorStop(0.5, shade(shiny ? "10" : "50"))
   side.addColorStop(0.52, shade(shiny ? "20" : "60"))
   side.addColorStop(1, shade(shiny ? "30" : "70"))
-  ctx.globalAlpha = Math.min(1, opacity(material) * 1.7)
+  ctx.globalAlpha = Math.min(1, opacity(material) * 1.7) * fade
   ctx.fillStyle = side
   traceTileSide(x, y, w, h, radius, depth)
   ctx.fill()
@@ -949,11 +1544,11 @@ function drawTileBlock(
   face.addColorStop(0, shade(shiny ? "20" : "80"))
   face.addColorStop(0.5, shade(shiny ? "30" : "90"))
   face.addColorStop(1, shade(shiny ? "30" : "90"))
-  ctx.globalAlpha = opacity(material)
+  ctx.globalAlpha = opacity(material) * fade
   ctx.fillStyle = face
   roundRect(ctx, x, y, w, h, radius)
   ctx.fill()
-  ctx.globalAlpha = 1
+  ctx.globalAlpha = fade
   ctx.strokeStyle = shade(shiny ? "60" : material === "bone" ? "90" : "80")
   ctx.lineWidth = 1
   roundRect(ctx, x + 0.5, y + 0.5, w - 1, h - 1, radius)
@@ -965,24 +1560,35 @@ function drawTileBlock(
 function drawTile(
   tile: Tile,
   box: Placed,
-  options: { free: boolean; material: ReturnType<typeof getMaterial>; shadowed: boolean },
+  options: {
+    free: boolean
+    material: ReturnType<typeof getMaterial>
+    shadowed: boolean
+    fade?: number
+    tileDb?: TileDb
+  },
 ) {
+  const fade = options.fade ?? 1
   const locked = !options.free && !tile.selected && !tile.deleted
-  const { radius } = drawTileBlock(box.x, box.y, box.w, box.h, options.material)
-  const image = images.get(faceFile(tile, options.free))
+  const { radius } = drawTileBlock(box.x, box.y, box.w, box.h, options.material, fade)
+  const image = images.get(faceFile(tile, options.free, options.tileDb))
   if (image?.width && !options.shadowed) {
     const padX = Math.max(1, box.w * 0.05)
     const padY = padX * TILE_RATIO
     ctx.save()
+    ctx.globalAlpha = fade
     roundRect(ctx, box.x, box.y, box.w, box.h, radius)
     ctx.clip()
     paintImage(image, box.x + padX, box.y + padY, box.w - padX * 2, box.h - padY * 2)
     ctx.restore()
   }
   if (options.shadowed || locked) {
+    ctx.save()
+    ctx.globalAlpha = fade
     ctx.fillStyle = options.shadowed ? "#111" : "rgba(80,80,80,0.38)"
     traceTileSide(box.x, box.y, box.w, box.h, radius, box.h / 10)
     ctx.fill()
+    ctx.restore()
   }
   if (tile.selected) {
     ctx.fillStyle = "rgba(153,102,51,0.45)"
@@ -995,41 +1601,289 @@ function drawTile(
   }
 }
 
+const WIN_TITLES = ["victory", "success", "champion", "awesome", "winner", "glorious", "wellPlayed"] as const
+const DEFEAT_TITLES = ["defeat", "gameOver", "oops", "failed", "crushed", "wasted"] as const
+type SettlementFall = {
+  cardId: string
+  startX: number
+  endX: number
+  rotation: number
+  duration: number
+  delay: number
+}
+let settlementId = ""
+let settlementAt = 0
+let settlementTitle = ""
+let settlementFalls: SettlementFall[] = []
+
 function drawGameOver() {
   const copy = text()
   const round = getRoundFor(run)
   const penalty = getPenalty(game.time, round)
   const total = game.points - penalty
   const win = game.endCondition === "empty-board" && total >= round.pointObjective
+  const id = `${run.runId}-${run.round}-${game.endCondition}-${run.retries}`
+  if (settlementId !== id) {
+    settlementId = id
+    settlementAt = performance.now()
+    const titles = win ? WIN_TITLES : DEFEAT_TITLES
+    const picked = titles[Math.floor(Math.random() * titles.length)]!
+    settlementTitle = win ? copy.gameOver.win[picked] : copy.gameOver.defeat[picked]
+    settlementFalls = makeSettlementFalls()
+    play(win ? "won" : "lost")
+  }
+
   const achievement = total / round.pointObjective
   const over = achievement > 1 ? Math.min(Math.floor((achievement - 1) * 2), 12) : 0
-  const label = win
+  const cards: { hue: AccentHue; rows: { label: string; value: string }[] }[] = []
+  if (win) {
+    const rows = [{ label: copy.gameOver.roundReward, value: `+ $${calculateIncome(run)}` }]
+    if (game.coins) rows.push({ label: copy.gameOver.tileCoins, value: `+ $${game.coins}` })
+    if (over) {
+      rows.push({
+        label: fill(copy.gameOver.overachiever, { percent: Math.round(achievement * 100) }),
+        value: `+ $${over}`,
+      })
+    }
+    cards.push({ hue: "crack", rows })
+  }
+  cards.push({ hue: "bam", rows: [{ label: copy.common.points, value: `+${game.points}` }] })
+  if (round.timerPoints) {
+    cards.push({
+      hue: "black",
+      rows: [{ label: fill(copy.gameOver.timePenalty, { time: game.time }), value: `-${penalty}` }],
+    })
+  }
+  cards.push({
+    hue: "dot",
+    rows: [
+      { label: copy.gameOver.totalPoints, value: String(total) },
+      { label: copy.common.objective, value: String(round.pointObjective) },
+    ],
+  })
+
+  const fade = bounceEase(Math.min(1, (performance.now() - settlementAt) / 1000))
+  ctx.save()
+  ctx.globalAlpha = Math.max(0.001, fade)
+  drawSettlementWash(win)
+  drawSettlementFalls()
+  hits.push({ x: 0, y: 0, w: viewW, h: viewH, onTap: () => {} })
+
+  const area = frameBox()
+  const columnW = Math.min(420, area.w)
+  const columnX = area.x + (area.w - columnW) / 2
+  const title = `${fill(copy.common.roundN, { round: run.round })}: ${settlementTitle}`
+  const subtitle = win
+    ? ""
+    : game.endCondition === "no-pairs"
+      ? copy.gameOver.noPairs
+      : copy.gameOver.notEnoughPoints
+  const cardHeights = cards.map((card) => detailCardHeight(card.rows.length))
+  const contentH =
+    40 +
+    (subtitle ? 36 : 0) +
+    20 +
+    cardHeights.reduce((sum, height) => sum + height, 0) +
+    Math.max(0, cards.length - 1) * 8 +
+    24 +
+    48
+  let y = area.y + Math.max(0, (area.h - contentH) / 2)
+
+  drawRevealText(title, columnX, y, columnW, 28, win ? "bam" : "crack", "40", settlementAt + 100, 400, -30)
+  y += 40
+  if (subtitle) {
+    drawRevealText(subtitle, columnX, y, columnW, 20, "crack", "30", settlementAt + 400, 400, -30)
+    y += 36
+  }
+  y += 20
+  cards.forEach((card, index) => {
+    const height = drawDetailCard(columnX, y, columnW, card.hue, card.rows, settlementAt + 400 + index * 200)
+    y += height + 8
+  })
+  y += 16
+  const action = win
     ? nextStage() === "reward"
       ? copy.common.reward
       : nextStage() === "end"
         ? copy.common.celebrate
         : copy.common.goToShop
     : copy.gameOver.trySameRun
-  const card = drawOverlay(
-    [
-      win ? copy.gameOver.win.victory : game.endCondition === "no-pairs" ? copy.gameOver.noPairs : copy.gameOver.notEnoughPoints,
-      `${copy.common.points} +${game.points}`,
-      `${fill(copy.gameOver.timePenalty, { time: game.time })} -${penalty}`,
-      `${copy.gameOver.totalPoints} ${total} / ${round.pointObjective}`,
-      win ? `${copy.gameOver.roundReward} +$${calculateIncome(run)}` : "",
-      win && game.coins ? `${copy.gameOver.tileCoins} +$${game.coins}` : "",
-      win && over ? fill(copy.gameOver.overachiever, { percent: Math.round(achievement * 100) }) + ` +$${over}` : "",
-    ]
-      .filter(Boolean)
-      .join("\n"),
-    () => {},
-    72,
-  )
-  const bw = Math.min(240, card.w - 32)
-  button(card.x + (card.w - bw) / 2, card.y + card.h - 60, bw, 48, label, () => {
+  drawRevealButton(columnX, y, columnW, action, win ? "bam" : "crack", settlementAt + 1000, () => {
     if (win) goNext()
     else retryRound()
-  }, win ? "#3b9a36" : "#9c3b32")
+  })
+  ctx.restore()
+}
+
+function makeSettlementFalls(): SettlementFall[] {
+  const rng = new Rand(`${run.runId}-${run.round}-fall`)
+  const ids = getRunLevels(run.runId)
+    .filter((level) => level.level <= run.round)
+    .flatMap((level) => level.tileItems.map((item) => item.cardId))
+  return shuffle(ids, rng)
+    .slice(0, 10)
+    .map((cardId) => {
+      const startX = rng.next() * viewW
+      return {
+        cardId,
+        startX,
+        endX: startX + (rng.next() - 0.5) * 400,
+        rotation: (rng.next() - 0.5) * 720,
+        duration: 7 + rng.next() * 12,
+        delay: rng.next() * 10,
+      }
+    })
+}
+
+function drawSettlementWash(win: boolean) {
+  const hue = getHueColor(win ? "bam" : "crack")
+  const top = hue(win ? "80" : "60")
+  const bottom = hue("90")
+  const linear = ctx.createLinearGradient(0, 0, 0, viewH)
+  linear.addColorStop(0, hueAlpha(top, win ? 0.7 : 0.7))
+  linear.addColorStop(1, hueAlpha(bottom, 0.95))
+  ctx.fillStyle = linear
+  ctx.fillRect(0, 0, viewW, viewH)
+  const radius = Math.max(viewW, viewH) * 0.55
+  const radial = ctx.createRadialGradient(viewW / 2, viewH / 2, 0, viewW / 2, viewH / 2, radius)
+  radial.addColorStop(0, hueAlpha(top, 1))
+  radial.addColorStop(0.9, hueAlpha(bottom, 0))
+  radial.addColorStop(1, hueAlpha(bottom, 0))
+  ctx.fillStyle = radial
+  ctx.fillRect(0, 0, viewW, viewH)
+}
+
+function drawSettlementFalls() {
+  const now = performance.now() / 1000
+  const width = Math.min(56, viewW * 0.14)
+  for (const fall of settlementFalls) {
+    const elapsed = (now + fall.delay) % fall.duration
+    const t = elapsed / fall.duration
+    const x = fall.startX + (fall.endX - fall.startX) * t
+    const y = viewH * 1.1 * t
+    ctx.save()
+    ctx.globalAlpha *= t < 0.5 ? (t / 0.5) * 0.7 : 0.7
+    ctx.translate(x + width / 2, y + (width * TILE_RATIO) / 2)
+    ctx.rotate((fall.rotation * t * Math.PI) / 180)
+    drawLooseTile(fall.cardId, -width / 2, -(width * TILE_RATIO) / 2, width)
+    ctx.restore()
+  }
+}
+
+function revealMotion(start: number, duration: number, distance: number) {
+  const t = (performance.now() - start) / duration
+  if (t <= 0) return { y: distance, scale: 0.8, alpha: 0 }
+  const eased = bounceEase(Math.min(1, t))
+  return { y: distance * (1 - eased), scale: 0.8 + 0.2 * eased, alpha: eased }
+}
+
+function drawRevealText(
+  label: string,
+  x: number,
+  y: number,
+  w: number,
+  size: number,
+  hue: AccentHue,
+  shade: "30" | "40",
+  start: number,
+  duration: number,
+  distance: number,
+) {
+  const motion = revealMotion(start, duration, distance)
+  ctx.save()
+  ctx.globalAlpha *= motion.alpha
+  ctx.translate(x + w / 2, y + size / 2 + motion.y)
+  ctx.scale(motion.scale, motion.scale)
+  ctx.fillStyle = getHueColor(hue)(shade)
+  ctx.textAlign = "center"
+  ctx.textBaseline = "middle"
+  ctx.font = `${size}px ${FONT}`
+  ctx.fillText(label, 0, 0, w)
+  ctx.restore()
+}
+
+function detailCardHeight(rows: number) {
+  return 24 + rows * 26 + Math.max(0, rows - 1) * 8
+}
+
+function drawDetailCard(
+  x: number,
+  y: number,
+  w: number,
+  hue: AccentHue,
+  rows: { label: string; value: string }[],
+  start: number,
+) {
+  const h = detailCardHeight(rows.length)
+  const motion = revealMotion(start, 400, -30)
+  const shade = getHueColor(hue)
+  ctx.save()
+  ctx.globalAlpha *= motion.alpha
+  ctx.translate(x + w / 2, y + h / 2 + motion.y)
+  ctx.scale(motion.scale, motion.scale)
+  ctx.translate(-(w / 2), -(h / 2))
+  const gradient = ctx.createLinearGradient(0, 0, w, 0)
+  gradient.addColorStop(0, hueAlpha(shade("50"), 0.4))
+  gradient.addColorStop(1, hueAlpha(shade("50"), 0.2))
+  ctx.fillStyle = gradient
+  roundRect(ctx, 0, 0, w, h, 8)
+  ctx.fill()
+  ctx.strokeStyle = hueAlpha(shade("40"), 0.2)
+  ctx.lineWidth = 1
+  ctx.stroke()
+  ctx.font = `16px ${FONT}`
+  ctx.textBaseline = "middle"
+  const valueX = Math.min(w * 0.72, Math.max(...rows.map((row) => ctx.measureText(row.label).width)) + 44)
+  rows.forEach((row, index) => {
+    const rowY = 12 + index * 34 + 13
+    ctx.textAlign = "left"
+    ctx.fillStyle = shade("40")
+    ctx.fillText(row.label, 12, rowY, Math.max(20, valueX - 20))
+    ctx.fillStyle = shade("30")
+    ctx.fillText(row.value, valueX, rowY, Math.max(20, w - valueX - 12))
+  })
+  ctx.restore()
+  return h
+}
+
+function drawRevealButton(
+  x: number,
+  y: number,
+  columnW: number,
+  label: string,
+  hue: AccentHue,
+  start: number,
+  onTap: () => void,
+) {
+  ctx.font = `18px ${FONT}`
+  const w = Math.min(columnW, Math.max(168, ctx.measureText(label).width + 48))
+  const h = 48
+  const motion = revealMotion(start, 200, 24)
+  const left = x + (columnW - w) / 2
+  const shade = getHueColor(hue)
+  ctx.save()
+  ctx.globalAlpha *= motion.alpha
+  ctx.translate(left + w / 2, y + h / 2 + motion.y)
+  ctx.scale(motion.scale, motion.scale)
+  ctx.translate(-(w / 2), -(h / 2))
+  const gradient = ctx.createLinearGradient(0, 0, 0, h)
+  gradient.addColorStop(0, hueAlpha(shade("50"), 0.7))
+  gradient.addColorStop(1, hueAlpha(shade("40"), 0.9))
+  ctx.fillStyle = gradient
+  roundRect(ctx, 0, 0, w, h, 16)
+  ctx.fill()
+  ctx.strokeStyle = shade("30")
+  ctx.lineWidth = 1
+  ctx.stroke()
+  ctx.fillStyle = shade("90")
+  ctx.textAlign = "center"
+  ctx.textBaseline = "middle"
+  ctx.font = `18px ${FONT}`
+  ctx.fillText(label, w / 2, h / 2, w - 20)
+  ctx.restore()
+  if (motion.alpha > 0.4) {
+    hits.push({ x: left, y: y + motion.y, w, h, onTap })
+  }
 }
 
 function nextStage() {
@@ -1068,12 +1922,95 @@ function currentRewards() {
   const level = getRunLevels(run.runId).find((item) => item.level === run.round)
   rewardKey = key
   if (!level) {
+    rewardCatalog = []
     rewardItems = []
     return rewardItems
   }
   const rng = new Rand(key)
-  rewardItems = shuffle(uniqueBy(level.tileItems, (item) => item.cardId), rng).slice(0, level.rewards)
+  rewardCatalog = shuffle(uniqueBy(level.tileItems, (item) => item.cardId), rng)
+  rewardItems = rewardCatalog.slice(0, level.rewards)
   return rewardItems
+}
+
+function rewardLabel(cardId: string) {
+  const copy = text()
+  const card = getCard(cardId as Tile["cardId"])
+  const suitName = copy.suit[card.suit]
+  if (card.suit === "dragon" || card.suit === "rabbit" || card.suit === "element" || card.suit === "shadow") {
+    const color = copy.color[card.rank as "r" | "g" | "b" | "k"]
+    return fill(copy.cardName[card.suit], { color })
+  }
+  if (card.suit === "wind") {
+    const direction = copy.windDirections[card.rank as "n" | "s" | "e" | "w"]
+    return fill(copy.cardName.wind, { direction })
+  }
+  if (card.suit === "mutation" || card.suit === "gem") {
+    const named = copy.cardName[card.id as keyof typeof copy.cardName]
+    if (typeof named === "string") return named
+  }
+  return card.rank ? `${suitName} ${card.rank}` : suitName
+}
+
+function ensureSandbox(suit: string) {
+  const key = `${run.runId}-${run.round}`
+  if (sandboxKey === key) return
+  sandboxKey = key
+  sandboxStarted = performance.now()
+  sandboxSuit = suit
+  play("reward")
+  const spec = SANDBOXES[suit]
+  if (!spec) {
+    sandboxDb = null
+    sandboxGame = null
+    sandboxTarget = 0
+    return
+  }
+  sandboxTarget = spec.points
+  sandboxGame = createMutable(initialGameState("sandbox"))
+  sandboxDb = initTileDb(sandboxRecord(spec.tiles))
+}
+
+function sandboxTile(tile: SandboxTile): Tile {
+  return {
+    id: "",
+    cardId: tile.cardId,
+    x: tile.x,
+    y: tile.y,
+    z: tile.z,
+    deleted: false,
+    selected: false,
+    material: tile.material ?? "bone",
+    points: 0,
+    coins: 0,
+  }
+}
+
+function sandboxRecord(tilesToMake: SandboxTile[]) {
+  const made: Record<string, Tile> = {}
+  for (const tile of tilesToMake) {
+    const id = nanoid()
+    made[id] = { ...sandboxTile(tile), id }
+  }
+  return made
+}
+
+function resetSandbox() {
+  const spec = SANDBOXES[sandboxSuit]
+  if (!spec || !sandboxDb || !sandboxGame) return
+  sandboxDb.update(sandboxRecord(spec.tiles))
+  setMutable(sandboxGame, initialGameState("sandbox"))
+}
+
+function playSandboxTile(tileId: string) {
+  if (!sandboxDb || !sandboxGame || sandboxGame.endCondition) return
+  const removed = sandboxDb.filterBy({ deleted: true }).length
+  const dragon = sandboxGame.dragonRun?.combo
+  const phoenix = sandboxGame.phoenixRun?.combo
+  play("click")
+  selectTile({ tileDb: sandboxDb, game: sandboxGame, tileId })
+  if (sandboxDb.filterBy({ deleted: true }).length > removed) playClearCombo()
+  playRunCombo(dragon, sandboxGame.dragonRun?.combo, "dragon", "grunt", "end_dragon")
+  playRunCombo(phoenix, sandboxGame.phoenixRun?.combo, "phoenix", "screech", "end_phoenix")
 }
 
 function drawReward() {
@@ -1081,111 +2018,686 @@ function drawReward() {
   const picked = currentRewards()
   const level = getRunLevels(run.runId).find((item) => item.level === run.round)
   const suit = picked[0] ? getCard(picked[0].cardId).suit : "wind"
-  const explanation =
-    suit in copy.tileDetails.explanation
-      ? copy.tileDetails.explanation[suit as keyof typeof copy.tileDetails.explanation]
-      : ""
-  const box = frameBox()
-  panel(box.x, box.y, box.w, box.h)
-  ctx.fillStyle = "#3a2a1a"
+  ensureSandbox(suit)
+  drawRewardPaper()
+  const area = frameBox()
+  const motion = revealMotion(sandboxStarted, 400, -30)
+  ctx.save()
+  ctx.globalAlpha *= Math.max(0.001, motion.alpha)
+  ctx.translate(0, motion.y)
+  const columnW = Math.min(520, area.w)
+  const x = area.x + (area.w - columnW) / 2
+  let y = area.y + 4
+  const title = level?.rewards === 1 ? `${copy.runReward.title} ${copy.runReward.subtitle}` : copy.runReward.title
+  ctx.fillStyle = getHueColor("dot")("40")
   ctx.textAlign = "center"
   ctx.textBaseline = "middle"
-  ctx.font = `32px ${FONT}`
-  ctx.fillText(copy.runReward.title, box.x + box.w / 2, box.y + 40, box.w - 32)
-  const count = Math.max(picked.length, 1)
-  const tileW = Math.min(72, (box.w - 32) / count - 12)
-  const rowW = picked.length * (tileW + 12)
-  let tileX = box.x + (box.w - rowW) / 2
-  picked.forEach((item) => {
-    drawLooseTile(item.cardId, tileX, box.y + 68, tileW)
-    tileX += tileW + 12
-  })
-  const textTop = box.y + 84 + tileW * TILE_RATIO
-  wrapText(plain(explanation), box.x + 20, textTop, box.w - 40, 26, "18px")
-  const bw = Math.min(240, box.w - 40)
-  button(box.x + (box.w - bw) / 2, box.y + box.h - 72, bw, 52, copy.common.goToShop, () => {
-    batch(() => {
-      for (const item of picked) buyTile({ run, item, deck, reward: true })
-      run.stage = "shop"
+  ctx.font = `26px ${FONT}`
+  ctx.fillText(title, x + columnW / 2, y + 16, columnW)
+  y += 36
+  ctx.fillStyle = getHueColor("dot")("50")
+  ctx.font = `22px ${FONT}`
+  const heading = level?.rewards === 1 && picked[0] ? rewardLabel(picked[0].cardId) : copy.suit[suit as keyof typeof copy.suit]
+  ctx.fillText(heading, x + columnW / 2, y + 14, columnW)
+  y += 36
+  y += drawRewardTiles(x, y, columnW, rewardCatalog, new Set(picked.map((item) => item.cardId))) + 12
+  const explanation =
+    suit in copy.tileDetails.explanation
+      ? plain(copy.tileDetails.explanation[suit as keyof typeof copy.tileDetails.explanation])
+      : ""
+  ctx.fillStyle = getHueColor("dot")("30")
+  wrapText(explanation, x, y, columnW, 22, "16px", getHueColor("dot")("30"))
+  const lines = Math.max(1, explanation.split("\n").length + Math.floor(explanation.length / 28))
+  y += lines * 22 + 12
+  const sandboxBottom = area.y + area.h - 68
+  if (sandboxDb && sandboxGame && y < sandboxBottom - 40) {
+    drawSandbox(x, y, columnW, sandboxBottom - y)
+  }
+  ctx.restore()
+  const count = sandboxStarted ? Math.max(0, 3 - Math.floor((performance.now() - sandboxStarted) / 1000)) : 3
+  const ready = count === 0 || !!sandboxGame?.endCondition
+  if (ready) {
+    drawRevealButton(x, area.y + area.h - 56, columnW, copy.common.goToShop, "dot", sandboxStarted + 200, () => {
+      batch(() => {
+        for (const item of picked) buyTile({ run, item, deck, reward: true })
+        run.stage = "shop"
+      })
+      play("click")
     })
-    play("reward")
-  }, "#3b9a36")
-  if (!level) return
+  } else {
+    drawRewardTip(x, area.y + area.h - 48, columnW, copy.runReward.solvePuzzle, count)
+  }
+}
+
+function drawRewardPaper() {
+  const image = images.get("textures/2.webp")
+  if (!image?.width) {
+    ctx.fillStyle = "#f4efe4"
+    ctx.fillRect(0, 0, viewW, viewH)
+  } else {
+    for (let y = 0; y < viewH; y += image.height) {
+      for (let x = 0; x < viewW; x += image.width) paintImage(image, x, y, image.width, image.height)
+    }
+  }
+  const wash = ctx.createLinearGradient(0, 0, 0, viewH)
+  wash.addColorStop(0, hueAlpha(getHueColor("dot")("60"), 0.1))
+  wash.addColorStop(1, hueAlpha(getHueColor("dot")("60"), 0.3))
+  ctx.fillStyle = wash
+  ctx.fillRect(0, 0, viewW, viewH)
+}
+
+function drawRewardTiles(x: number, y: number, w: number, items: TileItem[], selected: Set<string>) {
+  if (!items.length) return 0
+  const gap = 8
+  const columns = Math.max(1, Math.min(items.length, Math.floor(w / 48)))
+  const tileW = Math.min(44, (w - gap * (columns - 1)) / columns)
+  const tileH = tileW * TILE_RATIO
+  const rows = Math.ceil(items.length / columns)
+  items.forEach((item, index) => {
+    const col = index % columns
+    const row = Math.floor(index / columns)
+    const rowW = Math.min(columns, items.length - row * columns) * tileW + (Math.min(columns, items.length - row * columns) - 1) * gap
+    const left = x + (w - rowW) / 2
+    const wave = Math.sin((((performance.now() / 1000) + index) % 4) / 4 * Math.PI)
+    const lifted = selected.has(item.cardId)
+    ctx.save()
+    ctx.globalAlpha *= lifted ? 1 : 0.4
+    ctx.translate(left + col * (tileW + gap) + tileW / 2, y + row * (tileH + gap) + tileH / 2 - (lifted ? 8 : 4) * wave)
+    ctx.rotate((lifted ? 5 : 3) * wave * Math.PI / 180)
+    drawLooseTile(item.cardId, -tileW / 2, -tileH / 2, tileW)
+    ctx.restore()
+  })
+  return rows * tileH + (rows - 1) * gap
+}
+
+function drawRewardTip(x: number, y: number, w: number, label: string, count: number) {
+  const jump = Math.sin((performance.now() / 1000) * Math.PI * 2) * 5
+  const opacity = count >= 3 ? 0.6 : count === 2 ? 0.4 : 0.2
+  ctx.save()
+  ctx.globalAlpha *= opacity
+  ctx.fillStyle = getHueColor("dot")("30")
+  ctx.textAlign = "center"
+  ctx.textBaseline = "middle"
+  ctx.font = `18px ${FONT}`
+  ctx.fillText(`↑ ${label}`, x + w / 2, y + jump, w)
+  ctx.restore()
+}
+
+function drawSandbox(x: number, y: number, w: number, h: number) {
+  if (!sandboxDb || !sandboxGame) return
+  const shade = getHueColor("dot")
+  ctx.fillStyle = hueAlpha(shade("30"), 0.1)
+  roundRect(ctx, x, y, w, h, 8)
+  ctx.fill()
+  const pad = 16
+  const header = 56
+  const innerW = w - pad * 2
+  const fitted = Math.min(innerW / (4 + TILE_RATIO / 10), Math.max(8, h - header - 8) / (TILE_RATIO * 2.1))
+  const tileW = Math.max(8, Math.min(48, fitted))
+  const tileH = tileW * TILE_RATIO
+  const side = tileH / 10
+  const spanW = tileW * 4 + side
+  const spanH = tileH * 2 + side
+  const originX = x + (w - spanW) / 2 + side
+  const originY = y + header + Math.max(0, (h - header - spanH) / 2) + side
+  drawStat(x + 12, y + 6, Math.min(120, w * 0.4), text().common.points, String(sandboxGame.points), "bam", "sandbox-points")
+  if (sandboxSuit === "rabbit") {
+    drawStat(x + w - Math.min(120, w * 0.4) - 12, y + 8, Math.min(120, w * 0.4), text().common.coins, String(sandboxGame.coins), "crack", "sandbox-coins")
+  }
+  const placeOf = (tile: Tile): Placed => ({
+    x: originX + (tile.x * tileW) / 2 - tile.z * side,
+    y: originY + (tile.y * tileH) / 2 - tile.z * side,
+    w: tileW,
+    h: tileH,
+    z: tile.z * 100 + tile.x * 2 + tile.y * 3,
+  })
+  const alive = sandboxDb.filterBy({ deleted: false }).map((tile) => ({ tile, box: placeOf(tile), fading: false }))
+  const fading = sandboxDb
+    .filterBy({ deleted: true })
+    .filter((tile) => animations[tile.id]?.name === "deleted")
+    .map((tile) => ({ tile, box: placeOf(tile), fading: true }))
+  const shown = [...alive, ...fading].sort((a, b) => a.box.z - b.box.z)
+  const shadows = getActiveShadows(sandboxDb)
+  for (const item of shown) {
+    if (item.fading) {
+      drawPop(item.tile, item.box, { tileDb: sandboxDb, game: sandboxGame })
+      continue
+    }
+    const free = isFree(sandboxDb, item.tile, sandboxGame)
+    const material = getMaterial({ tile: item.tile, tileDb: sandboxDb, game: sandboxGame })
+    drawTile(item.tile, item.box, {
+      free,
+      material,
+      shadowed: shadows.has(getCard(item.tile.cardId).suit),
+      tileDb: sandboxDb,
+    })
+    if (free && !sandboxGame.endCondition) {
+      const depth = item.box.h / 10
+      const tileId = item.tile.id
+      hits.push({
+        x: item.box.x,
+        y: item.box.y,
+        w: item.box.w + depth,
+        h: item.box.h + depth,
+        onTap: () => playSandboxTile(tileId),
+      })
+    }
+  }
+  const result = sandboxResult()
+  if (!result) return
+  const win = result === "win"
+  ctx.fillStyle = hueAlpha(getHueColor(win ? "bam" : "crack")("40"), 0.8)
+  roundRect(ctx, x, y, w, h, 8)
+  ctx.fill()
+  hits.push({ x, y, w, h, onTap: () => {} })
+  ctx.fillStyle = getHueColor(win ? "bam" : "crack")("90")
+  ctx.textAlign = "center"
+  ctx.textBaseline = "middle"
+  ctx.font = `22px ${FONT}`
+  ctx.fillText(sandboxResultText(result), x + w / 2, y + h / 2 - 28, w - 24)
+  const label = text().runReward.playAgain
+  const bw = Math.min(180, w - 32)
+  button(x + (w - bw) / 2, y + h / 2 + 8, bw, 40, label, () => resetSandbox(), win ? "#043a03" : "#3b0306")
+}
+
+function sandboxResult() {
+  if (!sandboxGame) return ""
+  if (!sandboxGame.endCondition) return ""
+  if (sandboxGame.endCondition === "no-pairs") return "no-pairs"
+  return sandboxGame.points === sandboxTarget ? "win" : "no-points"
+}
+
+function sandboxResultText(result: string) {
+  const copy = text()
+  if (result === "win") return copy.runReward.win
+  if (result === "no-pairs") return copy.runReward.noPairs
+  return fill(copy.runReward.noPoints, { points: sandboxGame?.points ?? 0, objective: sandboxTarget })
 }
 
 function drawShop() {
   const copy = text()
-  const shopText = shopTutorialText()
-  if (shopText) {
-    drawOverlay(shopText, () => {
-      run.tutorialStep = Number(run.tutorialStep) + 1
-      play("click")
-    })
-    return
-  }
-  const box = frameBox()
-  panel(box.x, box.y, box.w, box.h)
-  ctx.fillStyle = "#3a2a1a"
-  ctx.textAlign = "left"
-  ctx.textBaseline = "middle"
-  ctx.font = `24px ${FONT}`
-  ctx.fillText(`${copy.common.shop}    ${copy.common.coins} $${run.money}`, box.x + 16, box.y + 32, box.w - 32)
-  const items = generateItems(run, getRunLevels(run.runId))
-  const gridBox = { x: box.x + 16, y: box.y + 56, w: box.w - 32, h: box.h - 136 }
-  let cols = Math.max(items.length, 1)
-  while (cols > 1 && (gridBox.w - 8 * (cols - 1)) / cols < 88) cols -= 1
-  const cells = grid(items.length, gridBox, 8, cols)
-  items.forEach((item, index) => {
-    const cell = cells[index]!
-    const frozen = !!run.freeze?.active
-    const disabled = frozen || item.cost > run.money || deck.size >= DECK_CAPACITY
-    const tileW = Math.min(84, Math.max(1, cell.w - 8), Math.max(1, (cell.h - 52) / TILE_RATIO))
-    const tileX = cell.x + (cell.w - tileW) / 2
-    drawLooseTile(item.cardId, tileX, cell.y + 4, tileW)
-    const btnW = Math.min(cell.w, Math.max(tileW, 64))
-    button(
-      cell.x + (cell.w - btnW) / 2,
-      cell.y + 10 + tileW * TILE_RATIO,
-      btnW,
-      36,
-      `$${item.cost}`,
-      () => onShopItem(item),
-      disabled ? "#b3ad9b" : "#9c3b32",
-    )
-  })
-  spreadButtons(
-    [
-      {
-        label: `刷新 $${REROLL_COST}`,
-        fill: run.money < REROLL_COST ? "#b3ad9b" : "#2c80ef",
-        onTap: () => rerollShop(),
-      },
-      {
-        label: run.freeze?.active ? "已冻结" : "冻结",
-        fill: "#4c4635",
-        onTap: () => freezeShop(),
-      },
-      {
-        label: fill(copy.common.roundN, { round: run.round + 1 }),
-        fill: "#3b9a36",
-        onTap: () => continueRun(),
-      },
-    ],
-    { x: box.x + 16, y: box.y + box.h - 64, w: box.w - 32, h: 48 },
-  )
+  rememberShop()
+  drawShopPaper()
+  const area = frameBox()
+  const nextLabel = `${fill(copy.common.roundN, { round: run.round + 1 })} ›`
+  ctx.font = `18px ${FONT}`
+  const buttonW = Math.min(156, Math.max(112, ctx.measureText(nextLabel).width + 28))
+  drawBoneButton(area.x + area.w - buttonW, area.y, buttonW, 40, nextLabel, continueRun)
+  const buyTop = area.y + 52
+  const buyH = drawShopItems(area.x, buyTop, area.w)
+  drawOwnedDeck(area.x, buyTop + buyH + 10, area.w, area.y + area.h - buyTop - buyH - 10)
   if (upgradeItem) drawUpgrade(upgradeItem)
+  else drawShopTutorial()
 }
 
-function shopTutorialText() {
+function rememberShop() {
+  const key = `${run.runId}-${run.round}`
+  if (shopShown !== key) {
+    shopShown = key
+    shopAt = performance.now()
+    deckScroll = 0
+  }
+  const rowKey = `${key}-${run.reroll}`
+  if (shopRowKey !== rowKey) {
+    shopRowKey = rowKey
+    shopRowAt = performance.now()
+  }
+}
+
+function drawShopPaper() {
+  ctx.fillStyle = getHueColor("bone")("10")
+  ctx.fillRect(0, 0, viewW, viewH)
+  const image = images.get("textures/2.webp")
+  if (!image?.width) return
+  ctx.save()
+  ctx.globalCompositeOperation = "hard-light"
+  for (let y = 0; y < viewH; y += image.height) {
+    for (let x = 0; x < viewW; x += image.width) paintImage(image, x, y, image.width, image.height)
+  }
+  ctx.restore()
+}
+
+function drawShopItems(x: number, y: number, w: number) {
+  const copy = text()
+  const items = generateItems(run, getRunLevels(run.runId)).filter((item) => item?.cardId)
+  const frozen = !!run.freeze?.active
+  const count = items.length + 2
+  const pad = 10
+  let gap = w > 560 ? 14 : 8
+  let slotW = (w - pad * 2 - gap * (count - 1)) / count
+  if (slotW < 34) {
+    gap = 4
+    slotW = (w - pad * 2 - gap * (count - 1)) / count
+  }
+  slotW = Math.min(60, Math.max(28, slotW))
+  const rowW = count * slotW + (count - 1) * gap
+  const rowX = x + (w - rowW) / 2
+  const tileW = Math.min(46, (slotW - 2) / (1 + TILE_RATIO / 10))
+  const tileH = tileW * TILE_RATIO
+  const pairH = tileH * 1.1
+  const titleH = 26
+  const rowH = pairH + 8 + 18
+  const rowY = y + pad + titleH + 14
+  const areaH = rowY - y + rowH + pad
+  ctx.fillStyle = hueAlpha(getHueColor("crack")("70"), 0.3)
+  roundRect(ctx, x, y, w, areaH, 12)
+  ctx.fill()
+  ctx.fillStyle = getHueColor("crack")("30")
+  ctx.textAlign = "left"
+  ctx.textBaseline = "middle"
+  ctx.font = `16px ${FONT}`
+  ctx.fillText(copy.shop.buyTiles, x + pad, y + pad + titleH / 2, w * 0.42)
+  ctx.font = `13px ${FONT}`
+  const money = `$${run.money}`
+  const pillW = Math.max(32, ctx.measureText(money).width + 14)
+  const right = x + w - pad
+  drawCoinsPill(right - pillW, y + pad + (titleH - 18) / 2, money)
+  ctx.fillStyle = getHueColor("crack")("30")
+  ctx.textAlign = "right"
+  ctx.textBaseline = "middle"
+  ctx.font = `14px ${FONT}`
+  ctx.fillText(copy.common.coins, right - pillW - 6, y + pad + titleH / 2)
+
+  items.forEach((item, index) => {
+    const same = deck.filterBy({ cardId: item.cardId })
+    const upgrading = getCard(item.cardId).colors.some((color) => getNextMaterial(same, color) !== "bone")
+    drawShopSlot({
+      id: item.id,
+      index,
+      x: rowX + index * (slotW + gap),
+      y: rowY,
+      w: slotW,
+      h: rowH,
+      tileW,
+      pairH,
+      disabled: frozen || item.cost > run.money || deck.size >= DECK_CAPACITY,
+      frozen,
+      selected: upgradeItem?.id === item.id,
+      pulse: upgrading && !frozen,
+      cost: item.cost,
+      onTap: () => onShopItem(item),
+      spotlight: run.tutorialStep === 1 && index === 0,
+      paint: (left, top, fade) => drawTilePair(item.cardId, left, top, tileW, "bone", fade),
+    })
+  })
+  const action = (offset: number, id: string, hue: AccentHue, kind: "dice" | "snow", cost: number, disabled: boolean, selected: boolean, onTap: () => void, spotlight: boolean) => {
+    drawShopSlot({
+      id,
+      index: items.length + offset,
+      x: rowX + (items.length + offset) * (slotW + gap),
+      y: rowY,
+      w: slotW,
+      h: rowH,
+      tileW,
+      pairH,
+      disabled,
+      frozen: false,
+      selected,
+      pulse: false,
+      cost,
+      onTap,
+      spotlight,
+      paint: (left, top) => drawShopIcon(left, top, tileW, tileH, hue, kind),
+    })
+  }
+  action(0, "reroll", "bam", "dice", REROLL_COST, run.money < REROLL_COST, false, () => rerollShop(), run.tutorialStep === 2)
+  action(1, "freeze", "dot", "snow", 0, false, frozen, () => freezeShop(), run.tutorialStep === 3)
+  return areaH
+}
+
+function drawShopSlot(slot: {
+  id: string
+  index: number
+  x: number
+  y: number
+  w: number
+  h: number
+  tileW: number
+  pairH: number
+  disabled: boolean
+  frozen: boolean
+  selected: boolean
+  pulse: boolean
+  cost: number
+  onTap: () => void
+  spotlight?: boolean
+  paint: (x: number, y: number, fade: number) => void
+}) {
+  const bob = shopBob(slot.index)
+  const slide = shopSlide(slot.index)
+  const tilt = slot.selected ? 0 : tiltOf(slot.id) + bob.rot
+  const scale = (slot.selected ? 1.12 : 1) * (slot.pulse ? 1 + 0.045 * Math.sin(performance.now() / 220) : 1)
+  const fade = slot.disabled ? 0.72 : 1
+  const visualW = slot.tileW * (1 + TILE_RATIO / 10)
+  const left = slot.x + (slot.w - visualW) / 2
+  ctx.save()
+  ctx.globalAlpha = fade
+  const cx = slot.x + slot.w / 2
+  const cy = slot.y + slot.pairH / 2
+  ctx.translate(cx + slide, cy + bob.dy)
+  ctx.rotate((tilt * Math.PI) / 180)
+  ctx.scale(scale, scale)
+  ctx.translate(-cx, -cy)
+  slot.paint(left, slot.y, fade)
+  if (slot.frozen) {
+    ctx.globalAlpha = 0.34 * fade
+    ctx.fillStyle = "#8ec0ea"
+    roundRect(ctx, slot.x, slot.y - 2, slot.w, slot.pairH + 4, 8)
+    ctx.fill()
+  }
+  ctx.globalAlpha = fade
+  const cost = `$${slot.cost}`
+  ctx.font = `13px ${FONT}`
+  const pillW = Math.max(28, ctx.measureText(cost).width + 14)
+  drawCoinsPill(slot.x + (slot.w - pillW) / 2, slot.y + slot.pairH + 8, cost)
+  ctx.restore()
+  hits.push({ x: slot.x, y: slot.y, w: slot.w, h: slot.h, onTap: slot.onTap })
+  if (!slot.spotlight) return
+  noteTutorialFocus({ x: slot.x - 4, y: slot.y - 8, w: slot.w + 8, h: slot.h + 10 }, () => {
+    drawShopSlot({ ...slot, spotlight: false })
+  })
+}
+
+function drawOwnedDeck(x: number, y: number, w: number, h: number) {
+  if (h < 36) return
+  const copy = text()
+  ctx.fillStyle = hueAlpha(getHueColor("dot")("70"), 0.3)
+  roundRect(ctx, x, y, w, h, 12)
+  ctx.fill()
+  const pad = 10
+  ctx.fillStyle = getHueColor("dot")("30")
+  ctx.textAlign = "left"
+  ctx.textBaseline = "middle"
+  ctx.font = `16px ${FONT}`
+  ctx.fillText(
+    `${copy.common.yourDeck} (${deck.all.length * 2} / ${DECK_CAPACITY})`,
+    x + pad,
+    y + 18,
+    w - pad * 2,
+  )
+  const view = { x: x + pad, y: y + 34, w: w - pad * 2, h: Math.max(0, h - 44) }
+  deckView = view
+  const owned = sortedDeckTiles()
+  if (!owned.length || view.h < 8) {
+    deckScrollMax = 0
+    return
+  }
+  const gapX = 2
+  const gapY = 6
+  const tileW = Math.max(22, Math.min(40, (view.w - 6 * gapX) / 7 / (1 + TILE_RATIO / 10)))
+  const spanW = tileW * (1 + TILE_RATIO / 10)
+  const spanH = tileW * TILE_RATIO * 1.1
+  const cols = Math.max(1, Math.floor((view.w + gapX) / (spanW + gapX)))
+  const rows = Math.ceil(owned.length / cols)
+  const contentH = rows * spanH + Math.max(0, rows - 1) * gapY
+  deckScrollMax = Math.max(0, contentH - view.h)
+  deckScroll = Math.min(deckScroll, deckScrollMax)
+  ctx.save()
+  ctx.beginPath()
+  ctx.rect(view.x, view.y, view.w, view.h)
+  ctx.clip()
+  owned.forEach((tile, index) => {
+    const col = index % cols
+    const row = Math.floor(index / cols)
+    const px = view.x + col * (spanW + gapX)
+    const py = view.y + row * (spanH + gapY) - deckScroll
+    if (py > view.y + view.h + 8 || py + spanH < view.y - 8) return
+    const fall = deckFall(index, spanW, spanH)
+    if (fall?.alpha === 0) return
+    ctx.save()
+    if (fall) {
+      ctx.translate(px + spanW / 2, py + spanH / 2)
+      ctx.translate(fall.dx, fall.dy)
+      ctx.scale(fall.scale, fall.scale)
+      ctx.translate(-(px + spanW / 2), -(py + spanH / 2))
+    }
+    drawTilePair(tile.cardId, px, py, tileW, tile.material, fall?.alpha ?? 1)
+    ctx.restore()
+  })
+  ctx.restore()
+  if (deckScrollMax > 0) {
+    const thumbH = Math.max(28, view.h * (view.h / contentH))
+    const thumbY = view.y + (view.h - thumbH) * (deckScroll / deckScrollMax)
+    ctx.fillStyle = hueAlpha(getHueColor("dot")("30"), 0.55)
+    roundRect(ctx, view.x + view.w - 4, thumbY, 3, thumbH, 2)
+    ctx.fill()
+  }
+}
+
+function sortedDeckTiles() {
+  const order: Record<string, number> = {}
+  getRunLevels(run.runId).forEach((level, index) => {
+    for (const item of level.tileItems) {
+      const suit = getCard(item.cardId).suit
+      if (!(suit in order)) order[suit] = index
+    }
+  })
+  return [...deck.all].sort((a, b) => {
+    const left = getCard(a.cardId)
+    const right = getCard(b.cardId)
+    const orderDelta = (order[left.suit] ?? 99) - (order[right.suit] ?? 99)
+    if (orderDelta !== 0) return orderDelta
+    if (left.suit !== right.suit) return left.suit < right.suit ? -1 : 1
+    if (left.rank === right.rank) return 0
+    return left.rank < right.rank ? -1 : 1
+  })
+}
+
+function drawTilePair(
+  cardId: string,
+  x: number,
+  y: number,
+  width: number,
+  material: ReturnType<typeof getMaterial> = "bone",
+  fade = 1,
+) {
+  const side = (width * TILE_RATIO) / 10
+  drawLooseTile(cardId, x + side, y + side, width, material, fade)
+  drawLooseTile(cardId, x, y, width, material, fade)
+}
+
+function drawShopIcon(
+  x: number,
+  y: number,
+  tileW: number,
+  tileH: number,
+  hue: AccentHue,
+  kind: "dice" | "snow",
+) {
+  const size = Math.min(tileW, 45)
+  const ix = x + (tileW - size) / 2
+  const iy = y + Math.max(0, (tileH - size) / 2)
+  const shade = getHueColor(hue)
+  const gradient = ctx.createLinearGradient(ix, iy, ix, iy + size)
+  gradient.addColorStop(0, hueAlpha(shade("50"), 0.65))
+  gradient.addColorStop(1, hueAlpha(shade("40"), 0.95))
+  ctx.fillStyle = gradient
+  roundRect(ctx, ix, iy, size, size, 8)
+  ctx.fill()
+  ctx.strokeStyle = shade("30")
+  ctx.lineWidth = 1
+  ctx.stroke()
+  const ink = shade("90")
+  if (kind === "dice") drawDice(ix + size / 2, iy + size / 2, size, ink)
+  else drawSnowflake(ix + size / 2, iy + size / 2, size, ink)
+}
+
+function drawDice(cx: number, cy: number, size: number, ink: string) {
+  ctx.save()
+  ctx.strokeStyle = ink
+  ctx.fillStyle = ink
+  ctx.lineWidth = Math.max(1.2, size * 0.06)
+  const arm = size * 0.22
+  roundRect(ctx, cx - arm, cy - arm, arm * 2, arm * 2, 3)
+  ctx.stroke()
+  const radius = Math.max(1, size * 0.055)
+  const step = arm * 0.5
+  for (const [dx, dy] of [
+    [-step, -step],
+    [step, -step],
+    [0, 0],
+    [-step, step],
+    [step, step],
+  ] as const) {
+    ctx.beginPath()
+    ctx.arc(cx + dx, cy + dy, radius, 0, Math.PI * 2)
+    ctx.fill()
+  }
+  ctx.restore()
+}
+
+function drawSnowflake(cx: number, cy: number, size: number, ink: string) {
+  ctx.save()
+  ctx.strokeStyle = ink
+  ctx.lineWidth = Math.max(1.2, size * 0.07)
+  ctx.lineCap = "round"
+  const arm = size * 0.34
+  for (let i = 0; i < 6; i++) {
+    const angle = (i / 6) * Math.PI * 2 - Math.PI / 2
+    const x2 = cx + Math.cos(angle) * arm
+    const y2 = cy + Math.sin(angle) * arm
+    ctx.beginPath()
+    ctx.moveTo(cx, cy)
+    ctx.lineTo(x2, y2)
+    ctx.stroke()
+    const bx = cx + Math.cos(angle) * arm * 0.62
+    const by = cy + Math.sin(angle) * arm * 0.62
+    for (const turn of [-0.7, 0.7]) {
+      ctx.beginPath()
+      ctx.moveTo(bx, by)
+      ctx.lineTo(
+        bx + Math.cos(angle + turn) * arm * 0.28,
+        by + Math.sin(angle + turn) * arm * 0.28,
+      )
+      ctx.stroke()
+    }
+  }
+  ctx.restore()
+}
+
+function drawCoinsPill(x: number, y: number, label: string) {
+  const crack = getHueColor("crack")
+  ctx.font = `13px ${FONT}`
+  const w = Math.max(28, ctx.measureText(label).width + 14)
+  const h = 18
+  const gradient = ctx.createLinearGradient(x, y, x, y + h)
+  gradient.addColorStop(0, hueAlpha(crack("50"), 0.85))
+  gradient.addColorStop(1, hueAlpha(crack("40"), 0.95))
+  ctx.fillStyle = gradient
+  roundRect(ctx, x, y, w, h, 9)
+  ctx.fill()
+  ctx.strokeStyle = crack("30")
+  ctx.lineWidth = 1
+  ctx.stroke()
+  ctx.fillStyle = crack("90")
+  ctx.textAlign = "center"
+  ctx.textBaseline = "middle"
+  ctx.fillText(label, x + w / 2, y + h / 2)
+  return w
+}
+
+function drawBoneButton(x: number, y: number, w: number, h: number, label: string, onTap: () => void) {
+  const shade = getHueColor("bone")
+  const gradient = ctx.createLinearGradient(x, y, x, y + h)
+  gradient.addColorStop(0, hueAlpha(shade("60"), 0.9))
+  gradient.addColorStop(1, hueAlpha(shade("50"), 0.98))
+  ctx.fillStyle = gradient
+  roundRect(ctx, x, y, w, h, 10)
+  ctx.fill()
+  ctx.strokeStyle = shade("30")
+  ctx.lineWidth = 1
+  ctx.stroke()
+  ctx.fillStyle = shade("90")
+  ctx.textAlign = "center"
+  ctx.textBaseline = "middle"
+  ctx.font = `18px ${FONT}`
+  ctx.fillText(label, x + w / 2, y + h / 2, w - 16)
+  hits.push({ x, y, w, h, onTap })
+}
+
+function shopBob(index: number) {
+  const phase = ((((performance.now() / 1000) - index) % 4) + 4) % 4
+  const wave = Math.sin((phase / 4) * Math.PI)
+  return { dy: -5 * wave, rot: 3 * wave }
+}
+
+function shopSlide(index: number) {
+  const t = (performance.now() - shopRowAt - index * 50) / 100
+  if (t >= 1) return 0
+  if (t <= 0) return -36
+  return -36 * (1 - t)
+}
+
+function tiltOf(id: string) {
+  let value = shopTilt.get(id)
+  if (value === undefined) {
+    value = 5 - Math.random() * 10
+    shopTilt.set(id, value)
+  }
+  return value
+}
+
+function deckFall(index: number, spanW: number, spanH: number) {
+  const t = (performance.now() - shopAt - index * 15) / 400
+  if (t >= 1) return null
+  if (t <= 0) return { dx: -spanW * 0.45, dy: -spanH * 0.65, scale: 1.3, alpha: 0 }
+  const eased = bounceEase(Math.min(1, t))
+  return {
+    dx: -spanW * 0.45 * (1 - eased),
+    dy: -spanH * 0.65 * (1 - eased),
+    scale: 1.3 - 0.3 * eased,
+    alpha: Math.min(1, Math.max(0, eased)),
+  }
+}
+
+function shopTutorialLines() {
   const copy = text().tutorial
   const step = run.tutorialStep
-  if (step === 1) return plain(copy.shop1)
-  if (step === 2) return plain(copy.shop2)
-  if (step === 3) return plain(copy.shop3)
-  if (step === 4) {
-    return [copy.material1, copy.material.b, copy.material.g, copy.material.r, copy.material.k].join("\n")
-  }
-  return ""
+  if (step === 1) return [copy.shop1]
+  if (step === 2) return [copy.shop2]
+  if (step === 3) return [copy.shop3]
+  if (step === 4) return [copy.material1]
+  return []
+}
+
+function drawShopTutorial() {
+  const lines = shopTutorialLines()
+  if (!lines.length) return
+  const tail = run.tutorialStep === 4 ? 116 : 0
+  drawTutorialWash(`shop-${run.tutorialStep}`, lines, () => {
+    run.tutorialStep = Number(run.tutorialStep) + 1
+  }, tail, run.tutorialStep === 4 ? (y) => drawMaterialLesson(y) : undefined)
+}
+
+function drawMaterialLesson(y: number) {
+  drawFusionRow(y, ["bone", "bone", "bone", "topaz"])
+  drawFusionRow(y + 62, ["topaz", "topaz", "topaz", "sapphire"])
+}
+
+function drawFusionRow(y: number, materials: ReturnType<typeof getMaterial>[]) {
+  const tileW = 32
+  const tileH = tileW * TILE_RATIO
+  const gap = 6
+  const markW = 16
+  const total = materials.length * tileW + (materials.length - 1) * (gap * 2 + markW)
+  let x = (viewW - total) / 2
+  materials.forEach((material, index) => {
+    if (index > 0) {
+      ctx.fillStyle = getHueColor("bone")("10")
+      ctx.textAlign = "center"
+      ctx.textBaseline = "middle"
+      ctx.font = `22px ${FONT}`
+      ctx.fillText(index === materials.length - 1 ? "=" : "+", x + gap + markW / 2, y + tileH / 2)
+      x += gap * 2 + markW
+    }
+    ctx.save()
+    ctx.translate(x + tileW / 2, y + tileH / 2)
+    ctx.rotate((5 * Math.PI) / 180)
+    ctx.translate(-tileW / 2, -tileH / 2)
+    drawLooseTile("dot1", 0, 0, tileW, material)
+    ctx.restore()
+    x += tileW
+  })
 }
 
 function onShopItem(item: TileItem) {
@@ -1297,15 +2809,223 @@ function drawEnd() {
   }, "#3b9a36")
 }
 
-function drawLooseTile(cardId: string, x: number, y: number, width: number) {
+function drawLooseTile(
+  cardId: string,
+  x: number,
+  y: number,
+  width: number,
+  material: ReturnType<typeof getMaterial> = "bone",
+  fade = 1,
+) {
   const height = width * TILE_RATIO
   const image = images.get(`tiles/${cardId}.webp`) ?? images.get(`tiles/${cardId}1.webp`)
-  drawTileBlock(x, y, width, height, "bone")
+  drawTileBlock(x, y, width, height, material, fade)
   if (image?.width) {
     const padX = Math.max(1, width * 0.05)
     const padY = padX * TILE_RATIO
+    ctx.save()
+    ctx.globalAlpha = fade
     paintImage(image, x + padX, y + padY, width - padX * 2, height - padY * 2)
+    ctx.restore()
   }
+}
+
+function noteTutorialFocus(box: Box, paint: () => void) {
+  tutorialHighlight = box
+  tutorialReplay = paint
+}
+
+function noteTutorial(key: string) {
+  if (tutorialKey === key) return
+  tutorialKey = key
+  tutorialAt = performance.now()
+}
+
+function tutorialTextBias() {
+  if (!tutorialHighlight) return 0
+  const mid = tutorialHighlight.y + tutorialHighlight.h / 2
+  if (mid < viewH * 0.38) return viewH * 0.06
+  if (mid > viewH * 0.62) return -viewH * 0.08
+  return 0
+}
+
+type TutorialPiece = { text: string; hue?: AccentHue }
+
+function tutorialPieces(source: string): TutorialPiece[] {
+  const pieces: TutorialPiece[] = []
+  const pattern = /<span class=\{\{(\w+)\}\}>([\s\S]*?)<\/span>/g
+  let cursor = 0
+  let match = pattern.exec(source)
+  while (match) {
+    const index = match.index
+    if (index > cursor) pieces.push({ text: source.slice(cursor, index) })
+    const name = match[1]
+    const hue = name === "crackClass" ? "crack" : name === "bamClass" ? "bam" : name === "dotClass" ? "dot" : undefined
+    if (match[2]) pieces.push({ text: match[2], hue })
+    cursor = index + match[0].length
+    match = pattern.exec(source)
+  }
+  if (cursor < source.length) pieces.push({ text: source.slice(cursor) })
+  return pieces
+}
+
+function wrapTutorial(pieces: TutorialPiece[], maxWidth: number) {
+  const tokens: TutorialPiece[] = []
+  for (const piece of pieces) {
+    for (const part of piece.text.split(/(\s+)/)) {
+      if (!part) continue
+      if (ctx.measureText(part).width <= maxWidth) {
+        tokens.push({ text: part, hue: piece.hue })
+        continue
+      }
+      let rest = part
+      while (rest) {
+        let count = rest.length
+        while (count > 1 && ctx.measureText(rest.slice(0, count)).width > maxWidth) count -= 1
+        tokens.push({ text: rest.slice(0, count), hue: piece.hue })
+        rest = rest.slice(count)
+      }
+    }
+  }
+  const lines: { pieces: TutorialPiece[]; width: number }[] = []
+  let current: TutorialPiece[] = []
+  let width = 0
+  const flush = () => {
+    while (current[0] && !current[0].text.trim()) current.shift()
+    while (current.length && !current[current.length - 1]!.text.trim()) current.pop()
+    if (!current.length) {
+      width = 0
+      return
+    }
+    lines.push({
+      pieces: current,
+      width: current.reduce((sum, piece) => sum + ctx.measureText(piece.text).width, 0),
+    })
+    current = []
+    width = 0
+  }
+  for (const token of tokens) {
+    const tokenWidth = ctx.measureText(token.text).width
+    if (width > 0 && width + tokenWidth > maxWidth) flush()
+    if (!token.text.trim() && !current.length) continue
+    current.push(token)
+    width += tokenWidth
+  }
+  flush()
+  return lines
+}
+
+function drawTutorialCopy(paragraphs: string[], maxWidth: number, tail: number): Box {
+  const size = viewW >= 800 ? 40 : viewW >= 520 ? 32 : 24
+  const lineH = size * 1.3
+  const gap = viewW >= 520 ? 32 : 24
+  ctx.font = `${size}px ${FONT}`
+  ctx.textAlign = "left"
+  ctx.textBaseline = "middle"
+  const blocks = paragraphs.map((paragraph) => wrapTutorial(tutorialPieces(paragraph), maxWidth))
+  const textH =
+    blocks.reduce((sum, lines) => sum + Math.max(lines.length, 1) * lineH, 0) +
+    gap * Math.max(0, blocks.length - 1)
+  const total = textH + (tail > 0 ? 20 + tail : 0)
+  let y = (viewH - total) / 2 + tutorialTextBias()
+  if (tutorialHighlight && y < tutorialHighlight.y + tutorialHighlight.h + 16 && y + textH > tutorialHighlight.y - 16) {
+    const above = tutorialHighlight.y - 24 - total
+    y = above >= 16 ? above : tutorialHighlight.y + tutorialHighlight.h + 24
+  }
+  y = Math.max(16, Math.min(y, Math.max(16, viewH - total - 16)))
+  const top = y
+  const bone = getHueColor("bone")("10")
+  blocks.forEach((lines, blockIndex) => {
+    if (blockIndex > 0) y += gap
+    for (const line of lines) {
+      let x = (viewW - line.width) / 2
+      for (const piece of line.pieces) {
+        ctx.fillStyle = piece.hue ? getHueColor(piece.hue)("40") : bone
+        ctx.fillText(piece.text, x, y + lineH / 2)
+        x += ctx.measureText(piece.text).width
+      }
+      y += lineH
+    }
+  })
+  const widths = blocks.flatMap((lines) => lines.map((line) => line.width))
+  const used = widths.length ? Math.max(...widths) : maxWidth
+  const boxW = Math.min(maxWidth, Math.max(used, 40))
+  return { x: (viewW - boxW) / 2, y: top, w: boxW, h: textH }
+}
+
+function drawTutorialArrow(target: Box, textBox: Box) {
+  const tx = target.x + target.w / 2
+  const ty = target.y + target.h / 2
+  const fromX = textBox.x + textBox.w / 2
+  const fromY = textBox.y + textBox.h / 2
+  const dx = tx - fromX
+  const dy = ty - fromY
+  const len = Math.hypot(dx, dy) || 1
+  const ux = dx / len
+  const uy = dy / len
+  const exit = Math.min(
+    Math.abs(ux) < 0.001 ? Number.POSITIVE_INFINITY : textBox.w / 2 / Math.abs(ux),
+    Math.abs(uy) < 0.001 ? Number.POSITIVE_INFINITY : textBox.h / 2 / Math.abs(uy),
+  )
+  const startX = fromX + ux * (exit + 12)
+  const startY = fromY + uy * (exit + 12)
+  const pull = Math.min(34, len * 0.16)
+  const endX = tx - ux * pull
+  const endY = ty - uy * pull
+  if (Math.hypot(endX - startX, endY - startY) < 18) return
+  const bend = Math.min(64, Math.hypot(endX - startX, endY - startY) * 0.22)
+  const cx = (startX + endX) / 2 - uy * bend
+  const cy = (startY + endY) / 2 + ux * bend
+  ctx.save()
+  ctx.strokeStyle = "#222221"
+  ctx.fillStyle = "#222221"
+  ctx.lineWidth = 5
+  ctx.lineCap = "round"
+  ctx.beginPath()
+  ctx.moveTo(startX, startY)
+  ctx.quadraticCurveTo(cx, cy, endX, endY)
+  ctx.stroke()
+  ctx.beginPath()
+  ctx.arc(startX, startY, 4.5, 0, Math.PI * 2)
+  ctx.fill()
+  const tangent = Math.hypot(endX - cx, endY - cy) || 1
+  const hx = (endX - cx) / tangent
+  const hy = (endY - cy) / tangent
+  ctx.beginPath()
+  ctx.moveTo(endX + hx * 2, endY + hy * 2)
+  ctx.lineTo(endX - hx * 16 - hy * 8, endY - hy * 16 + hx * 8)
+  ctx.lineTo(endX - hx * 16 + hy * 8, endY - hy * 16 - hx * 8)
+  ctx.closePath()
+  ctx.fill()
+  ctx.restore()
+}
+
+function drawTutorialWash(
+  key: string,
+  paragraphs: string[],
+  onTap: () => void,
+  tail = 0,
+  paintTail?: (y: number) => void,
+) {
+  noteTutorial(key)
+  const fade = easeInOut(Math.min(1, (performance.now() - tutorialAt) / 1000))
+  ctx.save()
+  ctx.globalAlpha = fade
+  const cx = viewW / 2
+  const cy = viewH / 2
+  const radius = Math.max(viewW, viewH) * 0.72
+  const wash = ctx.createRadialGradient(cx, cy, radius * 0.18, cx, cy, radius)
+  wash.addColorStop(0, "rgba(255,255,255,0.95)")
+  wash.addColorStop(0.3, "rgba(255,255,255,0.95)")
+  wash.addColorStop(1, "rgba(255,255,255,0.6)")
+  ctx.fillStyle = wash
+  ctx.fillRect(0, 0, viewW, viewH)
+  const textBox = drawTutorialCopy(paragraphs, Math.min(640, Math.max(120, viewW - 64)), tail)
+  if (paintTail) paintTail(textBox.y + textBox.h + 20)
+  if (tutorialHighlight) drawTutorialArrow(tutorialHighlight, textBox)
+  ctx.restore()
+  hits.push({ x: 0, y: 0, w: viewW, h: viewH, onTap })
+  tutorialReplay?.()
 }
 
 function drawOverlay(message: string, onTap: () => void, reserve = 0): Box {

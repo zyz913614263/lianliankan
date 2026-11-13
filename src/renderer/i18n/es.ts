@@ -119,7 +119,7 @@ export const es = {
       materials: "materiales",
     },
     tiles1:
-      "Para ganar una ronda de <span class='{{crackClass}}'>Whatajong</span> tienes que despejar todas las fichas del tablero.",
+      "Para ganar una ronda de <span class='{{crackClass}}'>消除屋</span> tienes que despejar todas las fichas del tablero.",
     tiles2: "Para despejar fichas, necesitas emparejar dos fichas idénticas.",
     tiles3:
       "Una ficha se puede seleccionar si no tiene otra ficha encima y al menos uno de sus lados (izquierdo o derecho) está libre.",

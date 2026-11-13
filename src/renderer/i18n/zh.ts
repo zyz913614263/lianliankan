@@ -119,7 +119,7 @@ export const zh = {
       materials: "材质",
     },
     tiles1:
-      "要赢下一关 <span class={{crackClass}}>Whatajong</span>，需要清空所有牌，并且分数至少达到本关要求。",
+      "要赢下一关 <span class={{crackClass}}>消除屋</span>，需要清空所有牌，并且分数至少达到本关要求。",
     tiles2: "消除牌时，配对两张相同的牌。",
     tiles3: "每张牌至少有一侧（左或右）空着，并且上面没有压着别的牌。",
     tiles4: "消除一对牌时，你会获得分数。",

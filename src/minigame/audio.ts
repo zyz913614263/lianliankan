@@ -1,3 +1,5 @@
+import { assetUrl } from "./assetUrl"
+
 type VolumeGetter = () => number
 
 let soundVolume: VolumeGetter = () => 1
@@ -19,28 +21,145 @@ export function bindVolumes(sound: VolumeGetter, music: VolumeGetter) {
   syncMusicVolume()
 }
 
+const SOUND_TRACKS = [
+  "click",
+  "click2",
+  "clack",
+  "ding",
+  "coin",
+  "coin2",
+  "dragon",
+  "gong",
+  "gong2",
+  "wind",
+  "shake",
+  "earthquake",
+  "great",
+  "grunt",
+  "screech",
+  "nice",
+  "super",
+  "awesome",
+  "amazing",
+  "unreal",
+  "fantastic",
+  "legendary",
+  "alarm1",
+  "alarm2",
+  "alarm3",
+  "phoenix",
+  "mutation",
+  "thunder",
+  "freeze",
+  "joker",
+  "dice",
+  "gemstone",
+  "end_phoenix",
+  "end_dragon",
+  "tiles",
+  "reward",
+  "won",
+  "lost",
+  "frog",
+  "lotus",
+  "sparrow",
+] as const
+
+type AudioBuffer = { duration: number }
+type GainNode = { gain: { value: number }; connect: (node: unknown) => void }
+type BufferSource = {
+  buffer: AudioBuffer | null
+  connect: (node: unknown) => void
+  start: (when?: number) => void
+}
+type WebAudio = {
+  state?: string
+  destination: unknown
+  resume?: () => void
+  decodeAudioData: (
+    data: ArrayBuffer,
+    ok: (buffer: AudioBuffer) => void,
+    fail?: () => void,
+  ) => void
+  createBufferSource: () => BufferSource
+  createGain: () => GainNode
+}
+
+let webAudio: WebAudio | undefined
+const buffers = new Map<string, AudioBuffer>()
+const inners = new Map<string, WechatMinigame.InnerAudioContext>()
+
+function audioContext() {
+  if (webAudio) return webAudio
+  const factory = (wx as Wx & { createWebAudioContext?: () => WebAudio }).createWebAudioContext
+  if (!factory) return undefined
+  webAudio = factory()
+  return webAudio
+}
+
+export function preloadSounds() {
+  if (typeof wx === "undefined") return
+  const ctx = audioContext()
+  if (!ctx) return
+  const fs = wx.getFileSystemManager() as {
+    readFile: (options: {
+      filePath: string
+      success: (res: { data: ArrayBuffer }) => void
+      fail?: () => void
+    }) => void
+  }
+  for (const track of SOUND_TRACKS) {
+    fs.readFile({
+      filePath: assetUrl("sounds/" + track + ".mp3"),
+      success(res) {
+        ctx.decodeAudioData(res.data, (buffer) => {
+          buffers.set(track, buffer)
+        })
+      },
+    })
+  }
+}
+
 export function play(track: string) {
   if (typeof wx === "undefined") return
   const volume = soundVolume()
   if (volume <= 0) return
 
-  const ctx = wx.createInnerAudioContext()
-  ctx.src = `package-assets/sounds/${track}.mp3`
-  ctx.volume = volume
-  ctx.play()
-  ctx.onEnded(() => {
-    ctx.destroy()
-  })
-  ctx.onError(() => {
-    ctx.destroy()
-  })
+  const ctx = audioContext()
+  const buffer = buffers.get(track)
+  if (ctx && buffer) {
+    if (ctx.state === "suspended") ctx.resume?.()
+    const source = ctx.createBufferSource()
+    const gain = ctx.createGain()
+    source.buffer = buffer
+    gain.gain.value = volume
+    source.connect(gain)
+    gain.connect(ctx.destination)
+    source.start(0)
+    return
+  }
+
+  let inner = inners.get(track)
+  if (!inner) {
+    inner = wx.createInnerAudioContext()
+    inner.src = assetUrl("sounds/" + track + ".mp3")
+    ;(inner as WechatMinigame.InnerAudioContext & { obeyMuteSwitch?: boolean }).obeyMuteSwitch = false
+    inners.set(track, inner)
+  }
+  inner.volume = volume
+  try {
+    inner.seek(0)
+  } catch {
+    // 文件还没准备好时，直接 play 会从头开始。
+  }
+  inner.play()
 }
 
 export function playMusic(song: Song) {
   if (typeof wx === "undefined") return
   if (!musicCtx) {
     musicCtx = wx.createInnerAudioContext()
-    musicCtx.src = "package-assets/music/sprite.mp3"
+    musicCtx.src = assetUrl("music/sprite.mp3")
     musicCtx.onTimeUpdate(() => {
       if (!musicCtx || !currentSong) return
       const clip = MUSIC[currentSong]

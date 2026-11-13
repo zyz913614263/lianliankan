@@ -59,7 +59,7 @@ function Portrait() {
 
   return (
     <div class={portraitClass}>
-      <h1 class={titleClass}>Whatajong</h1>
+      <h1 class={titleClass}>消除屋</h1>
       <h1 class={subtitleClass}>{t.layout.rotate()}</h1>
       <img src={rotate} alt={t.layout.rotate()} height={150} />
     </div>

@@ -63,6 +63,10 @@ interface Wx {
   onTouchStart: (
     cb: (event: { touches: WechatMinigame.Touch[] }) => void,
   ) => void
+  onTouchMove: (
+    cb: (event: { touches: WechatMinigame.Touch[] }) => void,
+  ) => void
+  onTouchEnd: (cb: () => void) => void
   loadSubpackage: (options: {
     name: string
     success: () => void

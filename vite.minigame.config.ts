@@ -50,9 +50,10 @@ function copyAssets(): Plugin {
         join(destination, "game.js"),
         "module.exports = { ready: true }\n",
       )
-      const fontDir = join(outDir, "fonts")
-      mkdirSync(fontDir, { recursive: true })
-      cpSync(join(root, "src/minigame/fonts/BraveGates.ttf"), join(fontDir, "BraveGates.ttf"))
+      const packedFont = join(destination, "fonts")
+      mkdirSync(packedFont, { recursive: true })
+      cpSync(join(root, "src/minigame/fonts/BraveGates.ttf"), join(packedFont, "BraveGates.ttf"))
+      rmSync(join(outDir, "fonts"), { recursive: true, force: true })
     },
   }
 }
@@ -103,8 +104,28 @@ if (!g.document) {
 }
 g.window = g;
 g.globalThis = g;
+if (typeof g.queueMicrotask !== "function") {
+  g.queueMicrotask = function (callback) {
+    if (typeof Promise === "function") {
+      Promise.resolve().then(callback).catch(function (error) {
+        setTimeout(function () { throw error; }, 0);
+      });
+      return;
+    }
+    setTimeout(callback, 0);
+  };
+}
+if (!g.performance || typeof g.performance.now !== "function") {
+  var performanceOrigin = Date.now();
+  g.performance = {
+    now: function () { return Date.now() - performanceOrigin; },
+    timeOrigin: performanceOrigin
+  };
+}
 var localStorage = g.localStorage;
 var document = g.document;
+var queueMicrotask = g.queueMicrotask;
+var performance = g.performance;
 }
 `
 

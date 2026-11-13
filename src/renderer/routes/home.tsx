@@ -61,7 +61,7 @@ export function Home() {
   return (
     <div class={homeClass}>
       <Frame />
-      <h1 class={titleClass}>Whatajong</h1>
+      <h1 class={titleClass}>消除屋</h1>
       <nav class={navClass}>
         <a
           onMouseEnter={onHover}

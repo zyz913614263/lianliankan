@@ -1,4 +1,4 @@
-# Whatajong
+# 消除屋
 
 ![whatajong](https://github.com/masylum/whatajong/blob/main/img.png?raw=true)
 

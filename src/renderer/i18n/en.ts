@@ -118,7 +118,7 @@ export const en = {
       materials: "materials",
     },
     tiles1:
-      "To win a round of <span class={{crackClass}}>Whatajong</span>, clear all the tiles and sc‌ore at least the required number of points for that round.",
+      "To win a round of <span class={{crackClass}}>消除屋</span>, clear all the tiles and sc‌ore at least the required number of points for that round.",
     tiles2: "To clear tiles, match a pair of identical ones.",
     tiles3:
       "Each tile must be free on at least one side (left or right) and have no tile on top.",
