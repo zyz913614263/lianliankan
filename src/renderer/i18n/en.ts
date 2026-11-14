@@ -18,6 +18,8 @@ export const en = {
     yes: "yes",
     no: "no",
     roundN: "Round {{round}}",
+    difficultyRound: "D{{difficulty}} R{{round}}",
+    endlessRound: "Endless R{{round}}",
     pointsN: "{{points}} points",
     objective: "Objective",
     deck: "Deck",
@@ -34,7 +36,7 @@ export const en = {
     addCoins: "Add coins",
   },
   intro: {
-    goal: "Play through 24 Mahjong Solitaire rounds to reach your goal!",
+    goal: "Clear 24 difficulties, 10 rounds each. After that, the rounds never end.",
     difficulty:
       "Each level gets a little tougher, with bigger point goals and faster time.",
     upgrade: "Unlock fresh tiles and fun upgrades along the way.",

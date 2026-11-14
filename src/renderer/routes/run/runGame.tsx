@@ -23,7 +23,7 @@ import { useLayoutSize } from "@/state/constants"
 import { useDeckState } from "@/state/deckState"
 import { initialGameState, useGameState } from "@/state/gameState"
 import { setMutable } from "@/state/persistantMutable"
-import { roundPersistentKey, useRound, useRunState } from "@/state/runState"
+import { roundPersistentKey, roundProgress, useRound, useRunState } from "@/state/runState"
 import { initializeTileState, useTileState } from "@/state/tileState"
 import { FALLING_NUMBER_DURATION } from "@/styles/animations.css"
 import { createShortcut } from "@solid-primitives/keyboard"
@@ -336,7 +336,14 @@ function TopRight() {
 
   return (
     <div class={roundClass}>
-      <div class={roundTitleClass}>{t.common.roundN({ round: run.round })}</div>
+      <div class={roundTitleClass}>
+        {roundProgress(run.round).endless
+          ? t.common.endlessRound({ round: roundProgress(run.round).stage })
+          : t.common.difficultyRound({
+              difficulty: roundProgress(run.round).difficulty,
+              round: roundProgress(run.round).stage,
+            })}
+      </div>
       <div class={roundObjectiveClass}>{round().pointObjective}</div>
     </div>
   )

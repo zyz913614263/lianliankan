@@ -20,6 +20,8 @@ export const zh = {
     yes: "是",
     no: "否",
     roundN: "第 {{round}} 关",
+    difficultyRound: "难度{{difficulty}} 第{{round}}关",
+    endlessRound: "无限 第{{round}}关",
     pointsN: "{{points}} 分",
     objective: "目标",
     deck: "牌组",
@@ -36,7 +38,7 @@ export const zh = {
     addCoins: "增加金币",
   },
   intro: {
-    goal: "打通 24 关麻将接龙，达成你的目标！",
+    goal: "打通 24 个难度，每个难度 10 关。全部通关后进入无限关。",
     difficulty: "每一关都会更难一些：目标分更高，时间也更紧。",
     upgrade: "沿途解锁新牌，还有不少有趣的强化。",
     start: "开始第一关",

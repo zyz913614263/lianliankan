@@ -48,7 +48,11 @@ import {
   getRoundFor,
   getRunLevels,
   initialRunState,
+  levelForReward,
   roundPersistentKey,
+  roundProgress,
+  stageAfterWin,
+  unlockedLevel,
   upgradeTile,
 } from "@/state/runState"
 import { createDeckState, initializeDeckState } from "@/state/deckState"
@@ -146,6 +150,16 @@ let game: ReturnType<typeof createGameState>
 let deck: ReturnType<typeof createDeckState>
 let tiles: ReturnType<typeof createTileState>
 let globalState: ReturnType<typeof createGlobalState>
+
+function roundTitle(round: number) {
+  const copy = text()
+  const progress = roundProgress(round)
+  if (progress.endless) return fill(copy.common.endlessRound, { round: progress.stage })
+  return fill(copy.common.difficultyRound, {
+    difficulty: progress.difficulty,
+    round: progress.stage,
+  })
+}
 
 function plain(value: string) {
   return value
@@ -1129,11 +1143,11 @@ function drawCornerHud(top: Box, bottom: Box) {
   const restartW = Math.min(64, Math.max(44, top.w * 0.14))
   button(top.x, y, closeW, btnH, copy.common.close, leaveBoard, "#4c4635")
   button(top.x + closeW + gap, y, restartW, btnH, copy.settings.restart, retryRound, "#9c3b32")
-  const badgeW = Math.min(128, Math.max(84, top.w * 0.34))
+  const badgeW = Math.min(156, Math.max(108, top.w * 0.42))
   const badgeX = top.x + top.w - badgeW
   const backgroundX = top.x + closeW + gap + restartW + gap
   drawBackgroundButton(backgroundX, y, Math.min(64, badgeX - gap - backgroundX), btnH)
-  const badgeY = top.y + Math.max(0, (top.h - 48) / 2)
+  const badgeY = top.y + Math.max(0, (top.h - 48) / 2) + 20
   drawRoundBadge(badgeX, badgeY, badgeW, round)
 
   const pad = 8
@@ -1220,7 +1234,7 @@ function drawRoundBadge(
   ctx.textAlign = "center"
   ctx.textBaseline = "middle"
   ctx.font = `14px ${FONT}`
-  ctx.fillText(fill(text().common.roundN, { round: run.round }), x + w / 2, y + titleH / 2, w - 8)
+  ctx.fillText(roundTitle(run.round), x + w / 2, y + titleH / 2, w - 8)
   ctx.fillStyle = dot("30")
   ctx.font = `bold 18px ${FONT}`
   ctx.fillText(String(round.pointObjective), x + w / 2, y + titleH + valueH / 2, w - 12)
@@ -2011,7 +2025,7 @@ function drawGameOver() {
   const area = frameBox()
   const columnW = Math.min(420, area.w)
   const columnX = area.x + (area.w - columnW) / 2
-  const title = `${fill(copy.common.roundN, { round: run.round })}: ${settlementTitle}`
+  const title = `${roundTitle(run.round)}: ${settlementTitle}`
   const subtitle = win
     ? ""
     : game.endCondition === "no-pairs"
@@ -2057,7 +2071,7 @@ function drawGameOver() {
 function makeSettlementFalls(): SettlementFall[] {
   const rng = new Rand(`${run.runId}-${run.round}-fall`)
   const ids = getRunLevels(run.runId)
-    .filter((level) => level.level <= run.round)
+    .filter((level) => level.level <= unlockedLevel(run.round))
     .flatMap((level) => level.tileItems.map((item) => item.cardId))
   return shuffle(ids, rng)
     .slice(0, 10)
@@ -2226,9 +2240,7 @@ function drawRevealButton(
 }
 
 function nextStage() {
-  const level = getRunLevels(run.runId).find((item) => item.level === run.round)
-  if (!level) return "end" as const
-  return level.rewards > 0 ? ("reward" as const) : ("shop" as const)
+  return stageAfterWin(run)
 }
 
 function goNext() {
@@ -2258,7 +2270,7 @@ function retryRound() {
 function currentRewards() {
   const key = `${run.runId}-${run.round}`
   if (rewardKey === key) return rewardItems
-  const level = getRunLevels(run.runId).find((item) => item.level === run.round)
+  const level = levelForReward(run.runId, run.round)
   rewardKey = key
   if (!level) {
     rewardCatalog = []
@@ -2355,7 +2367,7 @@ function playSandboxTile(tileId: string) {
 function drawReward() {
   const copy = text()
   const picked = currentRewards()
-  const level = getRunLevels(run.runId).find((item) => item.level === run.round)
+  const level = levelForReward(run.runId, run.round)
   const suit = picked[0] ? getCard(picked[0].cardId).suit : "wind"
   ensureSandbox(suit)
   drawRewardPaper()
@@ -2558,7 +2570,7 @@ function drawShop() {
   rememberShop()
   drawShopPaper()
   const area = frameBox()
-  const nextLabel = `${fill(copy.common.roundN, { round: run.round + 1 })} ›`
+  const nextLabel = `${roundTitle(run.round + 1)} ›`
   ctx.font = `18px ${FONT}`
   const buttonW = Math.min(156, Math.max(112, ctx.measureText(nextLabel).width + 28))
   drawBoneButton(area.x, area.y, buttonW, 40, nextLabel, continueRun)

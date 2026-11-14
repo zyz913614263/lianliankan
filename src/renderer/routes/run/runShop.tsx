@@ -20,6 +20,7 @@ import {
   generateItems,
   getNextMaterial,
   upgradeTile,
+  roundProgress,
   useLevels,
   useRunState,
 } from "@/state/runState"
@@ -569,7 +570,12 @@ function Header() {
 
       <div class={continueClass}>
         <ShopButton hue="bone" onPointerDown={continueRun}>
-          {t.common.roundN({ round: run.round + 1 })}
+          {roundProgress(run.round + 1).endless
+            ? t.common.endlessRound({ round: roundProgress(run.round + 1).stage })
+            : t.common.difficultyRound({
+                difficulty: roundProgress(run.round + 1).difficulty,
+                round: roundProgress(run.round + 1).stage,
+              })}
           <ArrowRight />
         </ShopButton>
       </div>

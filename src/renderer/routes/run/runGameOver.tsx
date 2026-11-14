@@ -12,9 +12,11 @@ import { useDeckState } from "@/state/deckState"
 import { initialGameState, useGameState } from "@/state/gameState"
 import { setMutable } from "@/state/persistantMutable"
 import {
-  type RoundStage,
   calculateIncome,
   roundPersistentKey,
+  roundProgress,
+  stageAfterWin,
+  unlockedLevel,
   useLevels,
   useRound,
   useRunState,
@@ -84,16 +86,7 @@ export default function RunGameOver() {
     return Math.min(Math.floor(overAchievement * 2), 12)
   })
   const income = createMemo(() => calculateIncome(run))
-  const levels = useLevels()
-  const level = createMemo(() =>
-    levels().find((level) => level.level === run.round),
-  )
-  const nextRoundStage = createMemo<RoundStage>(() => {
-    const l = level()
-    if (!l) return "end"
-
-    return l.rewards > 0 ? "reward" : "shop"
-  })
+  const nextRoundStage = createMemo(() => stageAfterWin(run))
 
   onMount(() => {
     play(win() ? "won" : "lost")
@@ -251,7 +244,7 @@ function FallingTiles() {
   const cardIds = createMemo<CardId[]>(() => {
     const rng = new Rand()
     const cardIds = levels()
-      .filter((l) => l.level <= run.round)
+      .filter((l) => l.level <= unlockedLevel(run.round))
       .flatMap((l) => l.tileItems.map((i) => i.cardId))
     return shuffle(cardIds, rng).slice(0, 10)
   })
@@ -263,9 +256,17 @@ function FallingTiles() {
 
 function Title(props: { win: boolean; round?: number }) {
   const t = useTranslation()
-  const round = createMemo(() =>
-    props.round ? `${t.common.roundN({ round: props.round })}: ` : "",
-  )
+  const round = createMemo(() => {
+    if (!props.round) return ""
+    const progress = roundProgress(props.round)
+    const label = progress.endless
+      ? t.common.endlessRound({ round: progress.stage })
+      : t.common.difficultyRound({
+          difficulty: progress.difficulty,
+          round: progress.stage,
+        })
+    return `${label}: `
+  })
 
   return (
     <Show

@@ -30,7 +30,7 @@ import { setMutable } from "@/state/persistantMutable"
 import {
   type TileItem,
   buyTile,
-  useLevels,
+  levelForReward,
   useRunState,
 } from "@/state/runState"
 import { TileStateProvider, useTileState } from "@/state/tileState"
@@ -76,8 +76,7 @@ const GAME_ID = "sandbox"
 export default function RunReward() {
   const run = useRunState()
   const t = useTranslation()
-  const levels = useLevels()
-  const level = createMemo(() => levels().find((l) => l.level === run.round)!)
+  const level = createMemo(() => levelForReward(run.runId, run.round)!)
   const cards = createMemo(() =>
     level().tileItems.map((t) => getCard(t.cardId)),
   )

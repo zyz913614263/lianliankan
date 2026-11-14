@@ -48,6 +48,7 @@ const ITEM_COST = 3
 const ITEM_POOL_SIZE = 9
 export const REROLL_COST = 1
 const ITEM_COUNT = 5
+const MAX_COPIES_PER_CARD = 26
 
 const PATHS = {
   r: ["garnet", "ruby"],
@@ -62,6 +63,7 @@ export type TileItem = BaseItem & {
   cardId: CardId
   type: "tile"
   cost: number
+  reward?: boolean
 }
 
 type RunState = {
@@ -196,6 +198,33 @@ export function initialRunState(id: string): RunState {
   }
 }
 
+export const ROUNDS_PER_TIER = 10
+export const TIER_COUNT = 24
+const CAMPAIGN_ROUNDS = ROUNDS_PER_TIER * TIER_COUNT
+
+export function roundProgress(round: number) {
+  if (round > CAMPAIGN_ROUNDS) {
+    return { endless: true as const, difficulty: TIER_COUNT, stage: round - CAMPAIGN_ROUNDS }
+  }
+  return {
+    endless: false as const,
+    difficulty: Math.floor((round - 1) / ROUNDS_PER_TIER) + 1,
+    stage: ((round - 1) % ROUNDS_PER_TIER) + 1,
+  }
+}
+
+export function unlockedLevel(round: number) {
+  return Math.min(TIER_COUNT, Math.floor(round / ROUNDS_PER_TIER))
+}
+
+function curveLevel(round: number) {
+  const peak = TIER_COUNT - 1 + (ROUNDS_PER_TIER - 1) / ROUNDS_PER_TIER
+  if (round > CAMPAIGN_ROUNDS) return peak
+  const tier = Math.floor((round - 1) / ROUNDS_PER_TIER)
+  const stage = (round - 1) % ROUNDS_PER_TIER
+  return tier + stage / ROUNDS_PER_TIER
+}
+
 const DIFFICULTY = {
   easy: {
     timer: { exp: 1.02, lin: 0.3 },
@@ -223,7 +252,7 @@ function generateRound(id: number, run: RunState): Round {
 
   const var1 = variation()
   const var2 = variation()
-  const level = id - 1
+  const level = curveLevel(id)
   const timerPoints = ((level * timer.lin + timer.exp ** level) / 20) * var1 // Grows level + 1.3^level
   const pointObjective = Math.round(
     (point.initial + level * point.lin + level ** point.exp) * var2,
@@ -247,7 +276,19 @@ export function getRunLevels(runId: string) {
 }
 
 export function calculateIncome(run: RunState) {
-  return Math.round(4 * Math.sqrt(run.round))
+  return Math.round(4 * Math.sqrt(curveLevel(run.round) + 1))
+}
+
+export function levelForReward(runId: string, round: number) {
+  if (round > CAMPAIGN_ROUNDS || round % ROUNDS_PER_TIER !== 0) return undefined
+  const tier = round / ROUNDS_PER_TIER
+  return getLevels(runId).find((level) => level.level === tier)
+}
+
+export function stageAfterWin(run: RunState): RoundStage {
+  const level = levelForReward(run.runId, run.round)
+  if (level && level.rewards > 0) return "reward"
+  return "shop"
 }
 
 export function roundPersistentKey(run: RunState) {
@@ -321,26 +362,40 @@ function getLevels(runId: string): Levels {
   ])
 }
 
+function boughtCount(run: RunState, cardId: string) {
+  return run.items.filter((item) => item.cardId === cardId && !item.reward).length
+}
+
 export function generateItems(run: RunState, levels: Levels) {
   const runId = run.runId
   const round = run.freeze?.round || run.round
   const rng = new Rand(`items-${runId}-${round}`)
   const itemIds = new Set(run.items.map((i) => i.id))
+  const unlocked = unlockedLevel(round)
   const initialPool = levels
-    .filter((l) => l.level <= round)
+    .filter((l) => l.level <= unlocked)
     .flatMap((l) => l.tileItems)
+  if (!initialPool.length) return []
 
-  const poolSize = initialPool.length
   const reroll = run.freeze?.reroll || run.reroll
-  const start = (ITEM_COUNT * reroll) % poolSize
-  const shuffled = shuffle(initialPool, rng).filter(
-    (item) => !itemIds.has(item.id),
-  )
+  const start = (ITEM_COUNT * reroll) % initialPool.length
+  const shuffled = shuffle(initialPool, rng).filter((item) => !itemIds.has(item.id))
+  const owned = new Map<string, number>()
+  for (const item of run.items) {
+    if (item.reward) continue
+    owned.set(item.cardId, (owned.get(item.cardId) ?? 0) + 1)
+  }
 
-  const items = []
-  for (let i = 0; i < ITEM_COUNT; i++) {
-    const index = (start + i) % shuffled.length
-    items.push(shuffled[index]!)
+  const items: TileItem[] = []
+  const seen = new Set<string>()
+  for (let step = 0; step < shuffled.length && items.length < ITEM_COUNT; step++) {
+    const item = shuffled[(start + step) % shuffled.length]!
+    if (seen.has(item.id)) continue
+    const count = owned.get(item.cardId) ?? 0
+    if (count >= MAX_COPIES_PER_CARD) continue
+    seen.add(item.id)
+    owned.set(item.cardId, count + 1)
+    items.push(item)
   }
 
   return items
@@ -438,10 +493,13 @@ export function buyTile({
   const cost = reward ? 0 : item.cost
   const money = run.money
   if (cost > money) throw Error("You don't have enough money")
+  if (!reward && boughtCount(run, item.cardId) >= MAX_COPIES_PER_CARD) {
+    throw Error("Already bought 27 of this tile")
+  }
 
   batch(() => {
     run.money = money - cost
-    run.items.push(item)
+    run.items.push(reward ? { ...item, reward: true } : item)
     const id = nanoid()
     deck.set(id, { id, material: "bone", cardId: item.cardId })
   })
@@ -466,6 +524,9 @@ export function upgradeTile({
   const cost = item.cost
   const money = run.money
   if (cost > money) throw Error("You don't have enough money")
+  if (boughtCount(run, item.cardId) >= MAX_COPIES_PER_CARD) {
+    throw Error("Already bought 27 of this tile")
+  }
 
   batch(() => {
     run.money = money - cost

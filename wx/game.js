@@ -122,6 +122,8 @@ if (g) {
       yes: "yes",
       no: "no",
       roundN: "Round {{round}}",
+      difficultyRound: "D{{difficulty}} R{{round}}",
+      endlessRound: "Endless R{{round}}",
       pointsN: "{{points}} points",
       objective: "Objective",
       deck: "Deck",
@@ -138,7 +140,7 @@ if (g) {
       addCoins: "Add coins"
     },
     intro: {
-      goal: "Play through 24 Mahjong Solitaire rounds to reach your goal!",
+      goal: "Clear 24 difficulties, 10 rounds each. After that, the rounds never end.",
       difficulty: "Each level gets a little tougher, with bigger point goals and faster time.",
       upgrade: "Unlock fresh tiles and fun upgrades along the way.",
       start: "start first round"
@@ -392,6 +394,8 @@ if (g) {
       yes: "是",
       no: "否",
       roundN: "第 {{round}} 关",
+      difficultyRound: "难度{{difficulty}} 第{{round}}关",
+      endlessRound: "无限 第{{round}}关",
       pointsN: "{{points}} 分",
       objective: "目标",
       deck: "牌组",
@@ -408,7 +412,7 @@ if (g) {
       addCoins: "增加金币"
     },
     intro: {
-      goal: "打通 24 关麻将接龙，达成你的目标！",
+      goal: "打通 24 个难度，每个难度 10 关。全部通关后进入无限关。",
       difficulty: "每一关都会更难一些：目标分更高，时间也更紧。",
       upgrade: "沿途解锁新牌，还有不少有趣的强化。",
       start: "开始第一关"
@@ -7800,6 +7804,7 @@ if (g) {
   const ITEM_POOL_SIZE = 9;
   const REROLL_COST = 1;
   const ITEM_COUNT = 5;
+  const MAX_COPIES_PER_CARD = 26;
   const PATHS = {
     r: ["garnet", "ruby"],
     g: ["jade", "emerald"],
@@ -7840,6 +7845,29 @@ if (g) {
       tutorialStep: id === TUTORIAL_SEED ? 1 : null
     };
   }
+  const ROUNDS_PER_TIER = 10;
+  const TIER_COUNT = 24;
+  const CAMPAIGN_ROUNDS = ROUNDS_PER_TIER * TIER_COUNT;
+  function roundProgress(round) {
+    if (round > CAMPAIGN_ROUNDS) {
+      return { endless: true, difficulty: TIER_COUNT, stage: round - CAMPAIGN_ROUNDS };
+    }
+    return {
+      endless: false,
+      difficulty: Math.floor((round - 1) / ROUNDS_PER_TIER) + 1,
+      stage: (round - 1) % ROUNDS_PER_TIER + 1
+    };
+  }
+  function unlockedLevel(round) {
+    return Math.min(TIER_COUNT, Math.floor(round / ROUNDS_PER_TIER));
+  }
+  function curveLevel(round) {
+    const peak = TIER_COUNT - 1 + (ROUNDS_PER_TIER - 1) / ROUNDS_PER_TIER;
+    if (round > CAMPAIGN_ROUNDS) return peak;
+    const tier = Math.floor((round - 1) / ROUNDS_PER_TIER);
+    const stage = (round - 1) % ROUNDS_PER_TIER;
+    return tier + stage / ROUNDS_PER_TIER;
+  }
   const DIFFICULTY = {
     easy: {
       timer: { exp: 1.02, lin: 0.3 },
@@ -7864,7 +7892,7 @@ if (g) {
     }
     const var1 = variation();
     const var2 = variation();
-    const level = id - 1;
+    const level = curveLevel(id);
     const timerPoints = (level * timer.lin + timer.exp ** level) / 20 * var1;
     const pointObjective = Math.round(
       (point.initial + level * point.lin + level ** point.exp) * var2
@@ -7883,7 +7911,17 @@ if (g) {
     return getLevels(runId);
   }
   function calculateIncome(run2) {
-    return Math.round(4 * Math.sqrt(run2.round));
+    return Math.round(4 * Math.sqrt(curveLevel(run2.round) + 1));
+  }
+  function levelForReward(runId, round) {
+    if (round > CAMPAIGN_ROUNDS || round % ROUNDS_PER_TIER !== 0) return void 0;
+    const tier = round / ROUNDS_PER_TIER;
+    return getLevels(runId).find((level) => level.level === tier);
+  }
+  function stageAfterWin(run2) {
+    const level = levelForReward(run2.runId, run2.round);
+    if (level && level.rewards > 0) return "reward";
+    return "shop";
   }
   function roundPersistentKey(run2) {
     return `${run2.runId}-${run2.round}`;
@@ -7951,23 +7989,36 @@ if (g) {
       [1, [[greenShadow]]]
     ]);
   }
+  function boughtCount(run2, cardId) {
+    return run2.items.filter((item) => item.cardId === cardId && !item.reward).length;
+  }
   function generateItems(run2, levels) {
-    var _a, _b;
+    var _a, _b, _c, _d;
     const runId = run2.runId;
     const round = ((_a = run2.freeze) == null ? void 0 : _a.round) || run2.round;
     const rng = new a(`items-${runId}-${round}`);
     const itemIds = new Set(run2.items.map((i2) => i2.id));
-    const initialPool = levels.filter((l2) => l2.level <= round).flatMap((l2) => l2.tileItems);
-    const poolSize = initialPool.length;
+    const unlocked = unlockedLevel(round);
+    const initialPool = levels.filter((l2) => l2.level <= unlocked).flatMap((l2) => l2.tileItems);
+    if (!initialPool.length) return [];
     const reroll = ((_b = run2.freeze) == null ? void 0 : _b.reroll) || run2.reroll;
-    const start = ITEM_COUNT * reroll % poolSize;
-    const shuffled = shuffle(initialPool, rng).filter(
-      (item) => !itemIds.has(item.id)
-    );
+    const start = ITEM_COUNT * reroll % initialPool.length;
+    const shuffled = shuffle(initialPool, rng).filter((item) => !itemIds.has(item.id));
+    const owned = /* @__PURE__ */ new Map();
+    for (const item of run2.items) {
+      if (item.reward) continue;
+      owned.set(item.cardId, ((_c = owned.get(item.cardId)) != null ? _c : 0) + 1);
+    }
     const items = [];
-    for (let i2 = 0; i2 < ITEM_COUNT; i2++) {
-      const index = (start + i2) % shuffled.length;
-      items.push(shuffled[index]);
+    const seen = /* @__PURE__ */ new Set();
+    for (let step = 0; step < shuffled.length && items.length < ITEM_COUNT; step++) {
+      const item = shuffled[(start + step) % shuffled.length];
+      if (seen.has(item.id)) continue;
+      const count = (_d = owned.get(item.cardId)) != null ? _d : 0;
+      if (count >= MAX_COPIES_PER_CARD) continue;
+      seen.add(item.id);
+      owned.set(item.cardId, count + 1);
+      items.push(item);
     }
     return items;
   }
@@ -8034,9 +8085,12 @@ if (g) {
     const cost = reward ? 0 : item.cost;
     const money = run2.money;
     if (cost > money) throw Error("You don't have enough money");
+    if (!reward && boughtCount(run2, item.cardId) >= MAX_COPIES_PER_CARD) {
+      throw Error("Already bought 27 of this tile");
+    }
     batch(() => {
       run2.money = money - cost;
-      run2.items.push(item);
+      run2.items.push(reward ? { ...item, reward: true } : item);
       const id = nanoid();
       deck2.set(id, { id, material: "bone", cardId: item.cardId });
     });
@@ -8054,6 +8108,9 @@ if (g) {
     const cost = item.cost;
     const money = run2.money;
     if (cost > money) throw Error("You don't have enough money");
+    if (boughtCount(run2, item.cardId) >= MAX_COPIES_PER_CARD) {
+      throw Error("Already bought 27 of this tile");
+    }
     batch(() => {
       run2.money = money - cost;
       run2.items.push(item);
@@ -8380,6 +8437,15 @@ if (g) {
   let deck;
   let tiles;
   let globalState;
+  function roundTitle(round) {
+    const copy = text();
+    const progress2 = roundProgress(round);
+    if (progress2.endless) return fill(copy.common.endlessRound, { round: progress2.stage });
+    return fill(copy.common.difficultyRound, {
+      difficulty: progress2.difficulty,
+      round: progress2.stage
+    });
+  }
   function plain(value) {
     return value.replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]+>/g, "").replace(/::\w::/g, "");
   }
@@ -9236,11 +9302,11 @@ if (g) {
     const restartW = Math.min(64, Math.max(44, top.w * 0.14));
     button(top.x, y2, closeW, btnH, copy.common.close, leaveBoard, "#4c4635");
     button(top.x + closeW + gap, y2, restartW, btnH, copy.settings.restart, retryRound, "#9c3b32");
-    const badgeW = Math.min(128, Math.max(84, top.w * 0.34));
+    const badgeW = Math.min(156, Math.max(108, top.w * 0.42));
     const badgeX = top.x + top.w - badgeW;
     const backgroundX = top.x + closeW + gap + restartW + gap;
     drawBackgroundButton(backgroundX, y2, Math.min(64, badgeX - gap - backgroundX), btnH);
-    const badgeY = top.y + Math.max(0, (top.h - 48) / 2);
+    const badgeY = top.y + Math.max(0, (top.h - 48) / 2) + 20;
     drawRoundBadge(badgeX, badgeY, badgeW, round);
     const pad = 8;
     const colW = Math.min(140, (bottom.w - pad * 2 - 12) / 2);
@@ -9317,7 +9383,7 @@ if (g) {
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.font = `14px ${FONT}`;
-    ctx.fillText(fill(text().common.roundN, { round: run.round }), x2 + w2 / 2, y2 + titleH / 2, w2 - 8);
+    ctx.fillText(roundTitle(run.round), x2 + w2 / 2, y2 + titleH / 2, w2 - 8);
     ctx.fillStyle = dot("30");
     ctx.font = `bold 18px ${FONT}`;
     ctx.fillText(String(round.pointObjective), x2 + w2 / 2, y2 + titleH + valueH / 2, w2 - 12);
@@ -9992,7 +10058,7 @@ if (g) {
     const area = frameBox();
     const columnW = Math.min(420, area.w);
     const columnX = area.x + (area.w - columnW) / 2;
-    const title = `${fill(copy.common.roundN, { round: run.round })}: ${settlementTitle}`;
+    const title = `${roundTitle(run.round)}: ${settlementTitle}`;
     const subtitle = win ? "" : game.endCondition === "no-pairs" ? copy.gameOver.noPairs : copy.gameOver.notEnoughPoints;
     const cardHeights = cards.map((card) => detailCardHeight(card.rows.length));
     const contentH = 40 + (subtitle ? 36 : 0) + 20 + cardHeights.reduce((sum, height) => sum + height, 0) + Math.max(0, cards.length - 1) * 8 + 24 + 48;
@@ -10018,7 +10084,7 @@ if (g) {
   }
   function makeSettlementFalls() {
     const rng = new a(`${run.runId}-${run.round}-fall`);
-    const ids = getRunLevels(run.runId).filter((level) => level.level <= run.round).flatMap((level) => level.tileItems.map((item) => item.cardId));
+    const ids = getRunLevels(run.runId).filter((level) => level.level <= unlockedLevel(run.round)).flatMap((level) => level.tileItems.map((item) => item.cardId));
     return shuffle(ids, rng).slice(0, 10).map((cardId) => {
       const startX = rng.next() * viewW;
       return {
@@ -10150,9 +10216,7 @@ if (g) {
     }
   }
   function nextStage() {
-    const level = getRunLevels(run.runId).find((item) => item.level === run.round);
-    if (!level) return "end";
-    return level.rewards > 0 ? "reward" : "shop";
+    return stageAfterWin(run);
   }
   function goNext() {
     const round = getRoundFor(run);
@@ -10179,7 +10243,7 @@ if (g) {
   function currentRewards() {
     const key = `${run.runId}-${run.round}`;
     if (rewardKey === key) return rewardItems;
-    const level = getRunLevels(run.runId).find((item) => item.level === run.round);
+    const level = levelForReward(run.runId, run.round);
     rewardKey = key;
     if (!level) {
       rewardCatalog = [];
@@ -10271,7 +10335,7 @@ if (g) {
   function drawReward() {
     const copy = text();
     const picked = currentRewards();
-    const level = getRunLevels(run.runId).find((item) => item.level === run.round);
+    const level = levelForReward(run.runId, run.round);
     const suit = picked[0] ? getCard(picked[0].cardId).suit : "wind";
     ensureSandbox(suit);
     drawRewardPaper();
@@ -10462,11 +10526,11 @@ if (g) {
     return fill(copy.runReward.noPoints, { points: (_a = sandboxGame == null ? void 0 : sandboxGame.points) != null ? _a : 0, objective: sandboxTarget });
   }
   function drawShop() {
-    const copy = text();
+    text();
     rememberShop();
     drawShopPaper();
     const area = frameBox();
-    const nextLabel = `${fill(copy.common.roundN, { round: run.round + 1 })} ›`;
+    const nextLabel = `${roundTitle(run.round + 1)} ›`;
     ctx.font = `18px ${FONT}`;
     const buttonW = Math.min(156, Math.max(112, ctx.measureText(nextLabel).width + 28));
     drawBoneButton(area.x, area.y, buttonW, 40, nextLabel, continueRun);
