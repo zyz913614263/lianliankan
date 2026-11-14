@@ -48,7 +48,7 @@ const ITEM_COST = 3
 const ITEM_POOL_SIZE = 9
 export const REROLL_COST = 1
 const ITEM_COUNT = 5
-const MAX_COPIES_PER_CARD = 26
+const MAX_COPIES_PER_CARD = 27
 
 const PATHS = {
   r: ["garnet", "ruby"],
