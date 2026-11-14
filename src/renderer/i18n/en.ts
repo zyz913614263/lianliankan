@@ -28,7 +28,6 @@ export const en = {
     buy: "buy",
     shop: "shop",
     close: "close",
-    quickClear: "skip",
     background: "scene",
     paused: "paused",
     help: "Help",

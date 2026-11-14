@@ -125,8 +125,12 @@ if (!g.crypto || !g.crypto.getRandomValues) {
   };
 }
 g.navigator = g.navigator || { language: "zh-CN", userAgent: "MicroMessenger minigame" };
+if (typeof g.FormData !== "function") {
+  g.FormData = function FormData() {};
+}
 var crypto = g.crypto;
 var navigator = g.navigator;
+var FormData = g.FormData;
 if (!g.localStorage) {
   g.localStorage = {
     getItem: function (key) {
@@ -193,6 +197,10 @@ export default defineConfig({
       },
       {
         find: "@/lib/observability",
+        replacement: join(root, "src/minigame/observability.ts"),
+      },
+      {
+        find: /^(?:@\/lib\/observability|\.\/observability)$/,
         replacement: join(root, "src/minigame/observability.ts"),
       },
       { find: "@", replacement: join(root, "src/renderer") },

@@ -20,8 +20,13 @@ if (g) {
     };
   }
   g.navigator = g.navigator || { language: "zh-CN", userAgent: "MicroMessenger minigame" };
+  if (typeof g.FormData !== "function") {
+    g.FormData = function FormData2() {
+    };
+  }
   var crypto = g.crypto;
   var navigator = g.navigator;
+  var FormData = g.FormData;
   if (!g.localStorage) {
     g.localStorage = {
       getItem: function(key) {
@@ -107,7 +112,7 @@ if (g) {
   function audioUrl(path) {
     return joinRoot([112, 97, 99, 107, 97, 103, 101, 45, 97, 117, 100, 105, 111], path);
   }
-  const en$1 = {
+  const en = {
     layout: {
       rotate: "Please rotate your device to play on your phone"
     },
@@ -137,7 +142,6 @@ if (g) {
       buy: "buy",
       shop: "shop",
       close: "close",
-      quickClear: "skip",
       background: "scene",
       paused: "paused",
       help: "Help",
@@ -418,7 +422,6 @@ if (g) {
       buy: "购买",
       shop: "商店",
       close: "关闭",
-      quickClear: "通关",
       background: "背景",
       paused: "已暂停",
       help: "帮助",
@@ -734,13 +737,13 @@ if (g) {
     audioReady = true;
     const ctx2 = audioContext();
     if (!ctx2) return;
-    const fs2 = wx.getFileSystemManager();
+    const fs = wx.getFileSystemManager();
     const queue = [...SOUND_TRACKS];
     const pump = () => {
       const track = queue.shift();
       if (!track) return;
       const next = () => setTimeout(pump, 80);
-      fs2.readFile({
+      fs.readFile({
         filePath: audioUrl("sounds/" + track + ".mp3"),
         success(res) {
           ctx2.decodeAudioData(
@@ -817,7 +820,7 @@ if (g) {
     if (!musicCtx) return;
     musicCtx.volume = readMusicVolume();
   }
-  const equalFn = (a2, b2) => a2 === b2;
+  const equalFn = (a2, b) => a2 === b;
   const $PROXY = Symbol("solid-proxy");
   const $TRACK = Symbol("solid-track");
   const signalOptions = {
@@ -839,13 +842,13 @@ if (g) {
   let Updates = null;
   let Effects = null;
   let ExecCount = 0;
-  function createRoot(fn2, detachedOwner) {
-    const listener = Listener, owner = Owner, unowned = fn2.length === 0, current = owner, root = unowned ? UNOWNED : {
+  function createRoot(fn, detachedOwner) {
+    const listener = Listener, owner = Owner, unowned = fn.length === 0, current = owner, root = unowned ? UNOWNED : {
       owned: null,
       cleanups: null,
       context: current ? current.context : null,
       owner: current
-    }, updateFn = unowned ? fn2 : () => fn2(() => untrack(() => cleanNode(root)));
+    }, updateFn = unowned ? fn : () => fn(() => untrack(() => cleanNode(root)));
     Owner = root;
     Listener = null;
     try {
@@ -871,31 +874,31 @@ if (g) {
     };
     return [readSignal.bind(s2), setter];
   }
-  function createEffect(fn2, value, options) {
+  function createEffect(fn, value, options) {
     runEffects = runUserEffects;
-    const c2 = createComputation(fn2, value, false, STALE);
+    const c2 = createComputation(fn, value, false, STALE);
     c2.user = true;
     Effects ? Effects.push(c2) : updateComputation(c2);
   }
-  function batch(fn2) {
-    return runUpdates(fn2, false);
+  function batch(fn) {
+    return runUpdates(fn, false);
   }
-  function untrack(fn2) {
-    if (Listener === null) return fn2();
+  function untrack(fn) {
+    if (Listener === null) return fn();
     const listener = Listener;
     Listener = null;
     try {
       if (ExternalSourceConfig) ;
-      return fn2();
+      return fn();
     } finally {
       Listener = listener;
     }
   }
-  function onCleanup(fn2) {
+  function onCleanup(fn) {
     if (Owner === null) ;
-    else if (Owner.cleanups === null) Owner.cleanups = [fn2];
-    else Owner.cleanups.push(fn2);
-    return fn2;
+    else if (Owner.cleanups === null) Owner.cleanups = [fn];
+    else Owner.cleanups.push(fn);
+    return fn;
   }
   function getListener() {
     return Listener;
@@ -936,15 +939,15 @@ if (g) {
       if (node.observers && node.observers.length) {
         runUpdates(() => {
           for (let i2 = 0; i2 < node.observers.length; i2 += 1) {
-            const o2 = node.observers[i2];
+            const o = node.observers[i2];
             const TransitionRunning = Transition && Transition.running;
-            if (TransitionRunning && Transition.disposed.has(o2)) ;
-            if (TransitionRunning ? !o2.tState : !o2.state) {
-              if (o2.pure) Updates.push(o2);
-              else Effects.push(o2);
-              if (o2.observers) markDownstream(o2);
+            if (TransitionRunning && Transition.disposed.has(o)) ;
+            if (TransitionRunning ? !o.tState : !o.state) {
+              if (o.pure) Updates.push(o);
+              else Effects.push(o);
+              if (o.observers) markDownstream(o);
             }
-            if (!TransitionRunning) o2.state = STALE;
+            if (!TransitionRunning) o.state = STALE;
           }
           if (Updates.length > 1e6) {
             Updates = [];
@@ -993,9 +996,9 @@ if (g) {
       node.updatedAt = time;
     }
   }
-  function createComputation(fn2, init, pure, state = STALE, options) {
+  function createComputation(fn, init, pure, state = STALE, options) {
     const c2 = {
-      fn: fn2,
+      fn,
       state,
       updatedAt: null,
       owned: null,
@@ -1036,15 +1039,15 @@ if (g) {
       }
     }
   }
-  function runUpdates(fn2, init) {
-    if (Updates) return fn2();
+  function runUpdates(fn, init) {
+    if (Updates) return fn();
     let wait = false;
     if (!init) Updates = [];
     if (Effects) wait = true;
     else Effects = [];
     ExecCount++;
     try {
-      const res = fn2();
+      const res = fn();
       completeUpdates(wait);
       return res;
     } catch (err) {
@@ -1090,12 +1093,12 @@ if (g) {
   }
   function markDownstream(node) {
     for (let i2 = 0; i2 < node.observers.length; i2 += 1) {
-      const o2 = node.observers[i2];
-      if (!o2.state) {
-        o2.state = PENDING;
-        if (o2.pure) Updates.push(o2);
-        else Effects.push(o2);
-        o2.observers && markDownstream(o2);
+      const o = node.observers[i2];
+      if (!o.state) {
+        o.state = PENDING;
+        if (o.pure) Updates.push(o);
+        else Effects.push(o);
+        o.observers && markDownstream(o);
       }
     }
   }
@@ -1140,50 +1143,50 @@ if (g) {
   }
   const $RAW = Symbol("store-raw"), $NODE = Symbol("store-node"), $HAS = Symbol("store-has"), $SELF = Symbol("store-self");
   function wrap$1(value) {
-    let p2 = value[$PROXY];
-    if (!p2) {
+    let p = value[$PROXY];
+    if (!p) {
       Object.defineProperty(value, $PROXY, {
-        value: p2 = new Proxy(value, proxyTraps$1)
+        value: p = new Proxy(value, proxyTraps$1)
       });
       if (!Array.isArray(value)) {
         const keys = Object.keys(value), desc = Object.getOwnPropertyDescriptors(value);
-        for (let i2 = 0, l2 = keys.length; i2 < l2; i2++) {
+        for (let i2 = 0, l = keys.length; i2 < l; i2++) {
           const prop = keys[i2];
           if (desc[prop].get) {
             Object.defineProperty(value, prop, {
               enumerable: desc[prop].enumerable,
-              get: desc[prop].get.bind(p2)
+              get: desc[prop].get.bind(p)
             });
           }
         }
       }
     }
-    return p2;
+    return p;
   }
   function isWrappable(obj) {
     let proto;
     return obj != null && typeof obj === "object" && (obj[$PROXY] || !(proto = Object.getPrototypeOf(obj)) || proto === Object.prototype || Array.isArray(obj));
   }
   function unwrap(item, set = /* @__PURE__ */ new Set()) {
-    let result, unwrapped, v2, prop;
+    let result, unwrapped, v, prop;
     if (result = item != null && item[$RAW]) return result;
     if (!isWrappable(item) || set.has(item)) return item;
     if (Array.isArray(item)) {
       if (Object.isFrozen(item)) item = item.slice(0);
       else set.add(item);
-      for (let i2 = 0, l2 = item.length; i2 < l2; i2++) {
-        v2 = item[i2];
-        if ((unwrapped = unwrap(v2, set)) !== v2) item[i2] = unwrapped;
+      for (let i2 = 0, l = item.length; i2 < l; i2++) {
+        v = item[i2];
+        if ((unwrapped = unwrap(v, set)) !== v) item[i2] = unwrapped;
       }
     } else {
       if (Object.isFrozen(item)) item = Object.assign({}, item);
       else set.add(item);
       const keys = Object.keys(item), desc = Object.getOwnPropertyDescriptors(item);
-      for (let i2 = 0, l2 = keys.length; i2 < l2; i2++) {
+      for (let i2 = 0, l = keys.length; i2 < l; i2++) {
         prop = keys[i2];
         if (desc[prop].get) continue;
-        v2 = item[prop];
-        if ((unwrapped = unwrap(v2, set)) !== v2) item[prop] = unwrapped;
+        v = item[prop];
+        if ((unwrapped = unwrap(v, set)) !== v) item[prop] = unwrapped;
       }
     }
     return item;
@@ -1309,8 +1312,8 @@ if (g) {
         }
         return;
       } else if (isArray && partType === "object") {
-        const { from = 0, to: to2 = current.length - 1, by = 1 } = part;
-        for (let i2 = from; i2 <= to2; i2 += by) {
+        const { from = 0, to = current.length - 1, by = 1 } = part;
+        for (let i2 = from; i2 <= to; i2 += by) {
           updatePath(current, [i2].concat(path), traversed);
         }
         return;
@@ -1350,7 +1353,7 @@ if (g) {
     delete desc.value;
     delete desc.writable;
     desc.get = () => target[$PROXY][property];
-    desc.set = (v2) => target[$PROXY][property] = v2;
+    desc.set = (v) => target[$PROXY][property] = v;
     return desc;
   }
   const proxyTraps = {
@@ -1394,10 +1397,10 @@ if (g) {
     getOwnPropertyDescriptor: proxyDescriptor
   };
   function wrap(value) {
-    let p2 = value[$PROXY];
-    if (!p2) {
+    let p = value[$PROXY];
+    if (!p) {
       Object.defineProperty(value, $PROXY, {
-        value: p2 = new Proxy(value, proxyTraps)
+        value: p = new Proxy(value, proxyTraps)
       });
       const keys = Object.keys(value), desc = Object.getOwnPropertyDescriptors(value);
       const proto = Object.getPrototypeOf(value);
@@ -1407,18 +1410,18 @@ if (g) {
         keys.push(...Object.keys(descriptors));
         Object.assign(desc, descriptors);
       }
-      for (let i2 = 0, l2 = keys.length; i2 < l2; i2++) {
+      for (let i2 = 0, l = keys.length; i2 < l; i2++) {
         const prop = keys[i2];
         if (isClass && prop === "constructor") continue;
         if (desc[prop].get) {
-          const get = desc[prop].get.bind(p2);
+          const get = desc[prop].get.bind(p);
           Object.defineProperty(value, prop, {
             get,
             configurable: true
           });
         }
         if (desc[prop].set) {
-          const og = desc[prop].set, set = (v2) => batch(() => og.call(p2, v2));
+          const og = desc[prop].set, set = (v) => batch(() => og.call(p, v));
           Object.defineProperty(value, prop, {
             set,
             configurable: true
@@ -1426,7 +1429,7 @@ if (g) {
         }
       }
     }
-    return p2;
+    return p;
   }
   function createMutable(state, options) {
     const unwrappedStore = unwrap(state || {});
@@ -1447,7 +1450,7 @@ if (g) {
     }
     if (isArray) {
       if (target.length && previous.length && (!merge || key && target[0] && target[0][key] != null)) {
-        let i2, j2, start, end, newEnd, item, newIndicesNext, keyVal;
+        let i2, j, start, end, newEnd, item, newIndicesNext, keyVal;
         for (start = 0, end = Math.min(previous.length, target.length); start < end && (previous[start] === target[start] || key && previous[start] && target[start] && previous[start][key] === target[start][key]); start++) {
           applyState(target[start], previous, start, merge, key);
         }
@@ -1456,37 +1459,37 @@ if (g) {
           temp[newEnd] = previous[end];
         }
         if (start > newEnd || start > end) {
-          for (j2 = start; j2 <= newEnd; j2++) setProperty(previous, j2, target[j2]);
-          for (; j2 < target.length; j2++) {
-            setProperty(previous, j2, temp[j2]);
-            applyState(target[j2], previous, j2, merge, key);
+          for (j = start; j <= newEnd; j++) setProperty(previous, j, target[j]);
+          for (; j < target.length; j++) {
+            setProperty(previous, j, temp[j]);
+            applyState(target[j], previous, j, merge, key);
           }
           if (previous.length > target.length) setProperty(previous, "length", target.length);
           return;
         }
         newIndicesNext = new Array(newEnd + 1);
-        for (j2 = newEnd; j2 >= start; j2--) {
-          item = target[j2];
+        for (j = newEnd; j >= start; j--) {
+          item = target[j];
           keyVal = key && item ? item[key] : item;
           i2 = newIndices.get(keyVal);
-          newIndicesNext[j2] = i2 === void 0 ? -1 : i2;
-          newIndices.set(keyVal, j2);
+          newIndicesNext[j] = i2 === void 0 ? -1 : i2;
+          newIndices.set(keyVal, j);
         }
         for (i2 = start; i2 <= end; i2++) {
           item = previous[i2];
           keyVal = key && item ? item[key] : item;
-          j2 = newIndices.get(keyVal);
-          if (j2 !== void 0 && j2 !== -1) {
-            temp[j2] = previous[i2];
-            j2 = newIndicesNext[j2];
-            newIndices.set(keyVal, j2);
+          j = newIndices.get(keyVal);
+          if (j !== void 0 && j !== -1) {
+            temp[j] = previous[i2];
+            j = newIndicesNext[j];
+            newIndices.set(keyVal, j);
           }
         }
-        for (j2 = start; j2 < target.length; j2++) {
-          if (j2 in temp) {
-            setProperty(previous, j2, temp[j2]);
-            applyState(target[j2], previous, j2, merge, key);
-          } else setProperty(previous, j2, target[j2]);
+        for (j = start; j < target.length; j++) {
+          if (j in temp) {
+            setProperty(previous, j, temp[j]);
+            applyState(target[j], previous, j, merge, key);
+          } else setProperty(previous, j, target[j]);
         }
       } else {
         for (let i2 = 0, len = target.length; i2 < len; i2++) {
@@ -1506,11 +1509,11 @@ if (g) {
     }
   }
   function reconcile(value, options = {}) {
-    const { merge, key = "id" } = options, v2 = unwrap(value);
+    const { merge, key = "id" } = options, v = unwrap(value);
     return (state) => {
-      if (!isWrappable(state) || !isWrappable(v2)) return v2;
+      if (!isWrappable(state) || !isWrappable(v)) return v;
       const res = applyState(
-        v2,
+        v,
         {
           [$ROOT]: state
         },
@@ -1538,14 +1541,14 @@ if (g) {
       return true;
     }
   };
-  function produce(fn2) {
+  function produce(fn) {
     return (state) => {
       if (isWrappable(state)) {
         let proxy;
         if (!(proxy = producers.get(state))) {
           producers.set(state, proxy = new Proxy(state, setterTraps));
         }
-        fn2(proxy);
+        fn(proxy);
       }
       return state;
     };
@@ -1593,114 +1596,114 @@ if (g) {
     }, duration * 1.2);
     setAnimations(id, { name, timeout });
   }
-  var s$2 = { done: false, hasNext: false };
-  function C$1(t2, ...o2) {
-    let n2 = t2, u2 = o2.map((e2) => "lazy" in e2 ? A$1(e2) : void 0), p2 = 0;
-    for (; p2 < o2.length; ) {
-      if (u2[p2] === void 0 || !B$1(n2)) {
-        let i2 = o2[p2];
-        n2 = i2(n2), p2 += 1;
+  var s$1 = { done: false, hasNext: false };
+  function C(t2, ...o) {
+    let n2 = t2, u2 = o.map((e2) => "lazy" in e2 ? A(e2) : void 0), p = 0;
+    for (; p < o.length; ) {
+      if (u2[p] === void 0 || !B(n2)) {
+        let i2 = o[p];
+        n2 = i2(n2), p += 1;
         continue;
       }
       let r2 = [];
-      for (let i2 = p2; i2 < o2.length; i2++) {
-        let l2 = u2[i2];
-        if (l2 === void 0 || (r2.push(l2), l2.isSingle)) break;
+      for (let i2 = p; i2 < o.length; i2++) {
+        let l = u2[i2];
+        if (l === void 0 || (r2.push(l), l.isSingle)) break;
       }
       let a2 = [];
-      for (let i2 of n2) if (y$4(i2, a2, r2)) break;
+      for (let i2 of n2) if (y$3(i2, a2, r2)) break;
       let { isSingle: s2 } = r2.at(-1);
-      n2 = s2 ? a2[0] : a2, p2 += r2.length;
+      n2 = s2 ? a2[0] : a2, p += r2.length;
     }
     return n2;
   }
-  function y$4(t2, o2, n2) {
+  function y$3(t2, o, n2) {
     var _a;
-    if (n2.length === 0) return o2.push(t2), false;
-    let u2 = t2, p2 = s$2, e2 = false;
+    if (n2.length === 0) return o.push(t2), false;
+    let u2 = t2, p = s$1, e2 = false;
     for (let [r2, a2] of n2.entries()) {
       let { index: s2, items: i2 } = a2;
-      if (i2.push(u2), p2 = a2(u2, s2, i2), a2.index += 1, p2.hasNext) {
-        if ((_a = p2.hasMany) != null ? _a : false) {
-          for (let l2 of p2.next) if (y$4(l2, o2, n2.slice(r2 + 1))) return true;
+      if (i2.push(u2), p = a2(u2, s2, i2), a2.index += 1, p.hasNext) {
+        if ((_a = p.hasMany) != null ? _a : false) {
+          for (let l of p.next) if (y$3(l, o, n2.slice(r2 + 1))) return true;
           return e2;
         }
-        u2 = p2.next;
+        u2 = p.next;
       }
-      if (!p2.hasNext) break;
-      p2.done && (e2 = true);
+      if (!p.hasNext) break;
+      p.done && (e2 = true);
     }
-    return p2.hasNext && o2.push(u2), e2;
+    return p.hasNext && o.push(u2), e2;
   }
-  function A$1(t2) {
+  function A(t2) {
     var _a;
-    let { lazy: o2, lazyArgs: n2 } = t2, u2 = o2(...n2);
-    return Object.assign(u2, { isSingle: (_a = o2.single) != null ? _a : false, index: 0, items: [] });
+    let { lazy: o, lazyArgs: n2 } = t2, u2 = o(...n2);
+    return Object.assign(u2, { isSingle: (_a = o.single) != null ? _a : false, index: 0, items: [] });
   }
-  function B$1(t2) {
+  function B(t2) {
     return typeof t2 == "string" || typeof t2 == "object" && t2 !== null && Symbol.iterator in t2;
   }
-  function y$3(t2, i2) {
+  function y$2(t2, i2) {
     let a2 = i2.length - t2.length;
     if (a2 === 1) {
       let [n2, ...r2] = i2;
-      return C$1(n2, { lazy: t2, lazyArgs: r2 });
+      return C(n2, { lazy: t2, lazyArgs: r2 });
     }
     if (a2 === 0) {
       let n2 = { lazy: t2, lazyArgs: i2 };
-      return Object.assign((e2) => C$1(e2, n2), n2);
+      return Object.assign((e2) => C(e2, n2), n2);
     }
     throw new Error("Wrong number of arguments");
   }
-  function T$1(...e2) {
-    return y$3(y$2, e2);
+  function T(...e2) {
+    return y$2(y$1, e2);
   }
-  function y$2(e2) {
+  function y$1(e2) {
     let u2 = e2, n2 = /* @__PURE__ */ new Set();
     return (t2, i2, d2) => {
       let r2 = u2(t2, i2, d2);
-      return n2.has(r2) ? s$2 : (n2.add(r2), { done: false, hasNext: true, next: t2 });
+      return n2.has(r2) ? s$1 : (n2.add(r2), { done: false, hasNext: true, next: t2 });
     };
   }
-  function u$2(o2, n2, a2) {
-    let t2 = (r2) => o2(r2, ...n2);
+  function u$1(o, n2, a2) {
+    let t2 = (r2) => o(r2, ...n2);
     return t2;
   }
-  function u$1(r2, n2, o2) {
+  function u(r2, n2, o) {
     let a2 = r2.length - n2.length;
     if (a2 === 0) return r2(...n2);
-    if (a2 === 1) return u$2(r2, n2);
+    if (a2 === 1) return u$1(r2, n2);
     throw new Error("Wrong number of arguments");
   }
-  function a$2(e2, n2) {
+  function a$1(e2, n2) {
     if (n2 === void 0) {
       let t2 = new Set(e2);
       return (r2) => t2.has(r2);
     }
     return n2.includes(e2);
   }
-  function c$2(...e2) {
-    return u$1(y$1, e2);
+  function c$1(...e2) {
+    return u(y, e2);
   }
-  function y$1(e2, o2) {
+  function y(e2, o) {
     let r2 = {};
     for (let [a2, n2] of e2.entries()) {
-      let d2 = o2(n2, a2, e2);
+      let d2 = o(n2, a2, e2);
       r2[d2] = n2;
     }
     return r2;
   }
-  function t$2(...r2) {
-    return u$1(Object.entries, r2);
+  function t$1(...r2) {
+    return u(Object.entries, r2);
   }
-  function c$1(...e2) {
-    return u$1(d$1, e2);
+  function c(...e2) {
+    return u(d, e2);
   }
-  var d$1 = (e2, o2) => {
+  var d = (e2, o) => {
     var _a;
     let n2 = {};
     for (let [a2, y2] of e2.entries()) {
-      let r2 = o2(y2, a2, e2);
+      let r2 = o(y2, a2, e2);
       r2 !== void 0 && ((_a = n2[r2]) != null ? _a : n2[r2] = 0, n2[r2] += 1);
     }
     return n2;
@@ -1725,8 +1728,8 @@ if (g) {
         return;
       let trigger = __privateGet(this, _map).get(key);
       if (!trigger) {
-        const [$2, $$] = createSignal(void 0, triggerCacheOptions);
-        __privateGet(this, _map).set(key, trigger = { $: $2, $$, n: 1 });
+        const [$, $$] = createSignal(void 0, triggerCacheOptions);
+        __privateGet(this, _map).set(key, trigger = { $, $$, n: 1 });
       } else
         trigger.n++;
       onCleanup(() => {
@@ -1900,11 +1903,11 @@ if (g) {
     }
   }
   _triggers = new WeakMap();
-  function difference(a2, b2) {
-    return new Set([...a2].filter((item) => !b2.has(item)));
+  function difference(a2, b) {
+    return new Set([...a2].filter((item) => !b.has(item)));
   }
-  function intersection(a2, b2) {
-    return new Set([...a2].filter((item) => b2.has(item)));
+  function intersection(a2, b) {
+    return new Set([...a2].filter((item) => b.has(item)));
   }
   class Database {
     constructor(config, values) {
@@ -2003,7 +2006,7 @@ if (g) {
       return Object.keys(this.byId).length;
     }
   }
-  const n$1 = null;
+  const n = null;
   const RESPONSIVE_MAP = [
     // level 0
     [
@@ -2012,29 +2015,29 @@ if (g) {
       // 1
       [113, 113, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 114, 114],
       // 1
-      [n$1, n$1, 132, 132, 69, 69, 7, 7, 8, 8, 70, 70, 133, 133, n$1, n$1],
+      [n, n, 132, 132, 69, 69, 7, 7, 8, 8, 70, 70, 133, 133, n, n],
       // 2
-      [n$1, n$1, 132, 132, 69, 69, 7, 7, 8, 8, 70, 70, 133, 133, n$1, n$1],
+      [n, n, 132, 132, 69, 69, 7, 7, 8, 8, 70, 70, 133, 133, n, n],
       // 2
-      [n$1, n$1, 140, 140, 9, 9, 10, 10, 11, 11, 12, 12, 141, 141, n$1, n$1],
+      [n, n, 140, 140, 9, 9, 10, 10, 11, 11, 12, 12, 141, 141, n, n],
       // 3
-      [n$1, n$1, 140, 140, 9, 9, 10, 10, 11, 11, 12, 12, 141, 141, n$1, n$1],
+      [n, n, 140, 140, 9, 9, 10, 10, 11, 11, 12, 12, 141, 141, n, n],
       // 3
-      [n$1, n$1, 13, 13, 14, 14, 81, 81, 82, 82, 15, 15, 16, 16, n$1, n$1],
+      [n, n, 13, 13, 14, 14, 81, 81, 82, 82, 15, 15, 16, 16, n, n],
       // 4
       [118, 118, 13, 13, 14, 14, 81, 81, 82, 82, 15, 15, 16, 16, 117, 117],
       // 4
       [118, 118, 17, 17, 18, 18, 83, 83, 84, 84, 19, 19, 20, 20, 117, 117],
       // 5
-      [n$1, n$1, 17, 17, 18, 18, 83, 83, 84, 84, 19, 19, 20, 20, n$1, n$1],
+      [n, n, 17, 17, 18, 18, 83, 83, 84, 84, 19, 19, 20, 20, n, n],
       // 5
-      [n$1, n$1, 142, 142, 21, 21, 22, 22, 23, 23, 24, 24, 143, 143, n$1, n$1],
+      [n, n, 142, 142, 21, 21, 22, 22, 23, 23, 24, 24, 143, 143, n, n],
       // 6
-      [n$1, n$1, 142, 142, 21, 21, 22, 22, 23, 23, 24, 24, 143, 143, n$1, n$1],
+      [n, n, 142, 142, 21, 21, 22, 22, 23, 23, 24, 24, 143, 143, n, n],
       // 6
-      [n$1, n$1, 134, 134, 71, 71, 25, 25, 26, 26, 72, 72, 135, 135, n$1, n$1],
+      [n, n, 134, 134, 71, 71, 25, 25, 26, 26, 72, 72, 135, 135, n, n],
       // 7
-      [n$1, n$1, 134, 134, 71, 71, 25, 25, 26, 26, 72, 72, 135, 135, n$1, n$1],
+      [n, n, 134, 134, 71, 71, 25, 25, 26, 26, 72, 72, 135, 135, n, n],
       // 7
       [115, 115, 27, 27, 28, 28, 29, 29, 30, 30, 31, 31, 32, 32, 116, 116],
       // 8
@@ -2044,4482 +2047,149 @@ if (g) {
     // level 1
     [
       // 1,  1,  2,  2,  3,  3,  4,  4,  5,  5,  6,  6,  7,  7,  8,  8
-      [n$1, n$1, 119, 119, 73, 73, 33, 33, 52, 52, 74, 74, 120, 120, n$1, n$1],
+      [n, n, 119, 119, 73, 73, 33, 33, 52, 52, 74, 74, 120, 120, n, n],
       // 1
-      [n$1, n$1, 119, 119, 73, 73, 33, 33, 52, 52, 74, 74, 120, 120, n$1, n$1],
+      [n, n, 119, 119, 73, 73, 33, 33, 52, 52, 74, 74, 120, 120, n, n],
       // 1
-      [n$1, n$1, 146, 146, 136, 136, 48, 48, 49, 49, 137, 137, 147, 147, n$1, n$1],
+      [n, n, 146, 146, 136, 136, 48, 48, 49, 49, 137, 137, 147, 147, n, n],
       // 2
-      [n$1, n$1, 146, 146, 136, 136, 48, 48, 49, 49, 137, 137, 147, 147, n$1, n$1],
+      [n, n, 146, 146, 136, 136, 48, 48, 49, 49, 137, 137, 147, 147, n, n],
       // 2
-      [n$1, n$1, n$1, n$1, 34, 34, 35, 35, 36, 36, 37, 37, n$1, n$1, n$1, n$1],
+      [n, n, n, n, 34, 34, 35, 35, 36, 36, 37, 37, n, n, n, n],
       // 3
-      [n$1, n$1, n$1, n$1, 34, 34, 35, 35, 36, 36, 37, 37, n$1, n$1, n$1, n$1],
+      [n, n, n, n, 34, 34, 35, 35, 36, 36, 37, 37, n, n, n, n],
       // 3
-      [n$1, n$1, 46, 46, 38, 38, 97, 97, 98, 98, 39, 39, 67, 67, n$1, n$1],
+      [n, n, 46, 46, 38, 38, 97, 97, 98, 98, 39, 39, 67, 67, n, n],
       // 4
-      [n$1, n$1, 46, 46, 38, 38, 97, 97, 98, 98, 39, 39, 67, 67, n$1, n$1],
+      [n, n, 46, 46, 38, 38, 97, 97, 98, 98, 39, 39, 67, 67, n, n],
       // 4
-      [n$1, n$1, 47, 47, 40, 40, 99, 99, 100, 100, 41, 41, 68, 68, n$1, n$1],
+      [n, n, 47, 47, 40, 40, 99, 99, 100, 100, 41, 41, 68, 68, n, n],
       // 5
-      [n$1, n$1, 47, 47, 40, 40, 99, 99, 100, 100, 41, 41, 68, 68, n$1, n$1],
+      [n, n, 47, 47, 40, 40, 99, 99, 100, 100, 41, 41, 68, 68, n, n],
       // 5
-      [n$1, n$1, n$1, n$1, 42, 42, 43, 43, 44, 44, 45, 45, n$1, n$1, n$1, n$1],
+      [n, n, n, n, 42, 42, 43, 43, 44, 44, 45, 45, n, n, n, n],
       // 6
-      [n$1, n$1, n$1, n$1, 42, 42, 43, 43, 44, 44, 45, 45, n$1, n$1, n$1, n$1],
+      [n, n, n, n, 42, 42, 43, 43, 44, 44, 45, 45, n, n, n, n],
       // 6
-      [n$1, n$1, 148, 148, 138, 138, 50, 50, 51, 51, 139, 139, 149, 149, n$1, n$1],
+      [n, n, 148, 148, 138, 138, 50, 50, 51, 51, 139, 139, 149, 149, n, n],
       // 7
-      [n$1, n$1, 148, 148, 138, 138, 50, 50, 51, 51, 139, 139, 149, 149, n$1, n$1],
+      [n, n, 148, 148, 138, 138, 50, 50, 51, 51, 139, 139, 149, 149, n, n],
       // 7
-      [n$1, n$1, 121, 121, 75, 75, 53, 53, 54, 54, 76, 76, 122, 122, n$1, n$1],
+      [n, n, 121, 121, 75, 75, 53, 53, 54, 54, 76, 76, 122, 122, n, n],
       // 8
-      [n$1, n$1, 121, 121, 75, 75, 53, 53, 54, 54, 76, 76, 122, 122, n$1, n$1]
+      [n, n, 121, 121, 75, 75, 53, 53, 54, 54, 76, 76, 122, 122, n, n]
       // 8
     ],
     // level 2
     [
       // 1,  1,  2,  2,  3,  3,  4,  4,  5,  5,  6,  6,  7,  7,  8,  8
-      [n$1, n$1, 156, 156, 101, 101, 85, 85, 86, 86, 102, 102, 157, 157, n$1, n$1],
+      [n, n, 156, 156, 101, 101, 85, 85, 86, 86, 102, 102, 157, 157, n, n],
       // 1
-      [n$1, n$1, 156, 156, 101, 101, 85, 85, 86, 86, 102, 102, 157, 157, n$1, n$1],
+      [n, n, 156, 156, 101, 101, 85, 85, 86, 86, 102, 102, 157, 157, n, n],
       // 1
-      [n$1, n$1, n$1, n$1, 150, 150, 77, 77, 78, 78, 151, 151, n$1, n$1, n$1, n$1],
+      [n, n, n, n, 150, 150, 77, 77, 78, 78, 151, 151, n, n, n, n],
       // 2
-      [n$1, n$1, n$1, n$1, 150, 150, 77, 77, 78, 78, 151, 151, n$1, n$1, n$1, n$1],
+      [n, n, n, n, 150, 150, 77, 77, 78, 78, 151, 151, n, n, n, n],
       // 2
-      [n$1, n$1, n$1, n$1, 55, 55, 56, 56, 57, 57, 58, 58, n$1, n$1, n$1, n$1],
+      [n, n, n, n, 55, 55, 56, 56, 57, 57, 58, 58, n, n, n, n],
       // 3
-      [n$1, n$1, n$1, n$1, 55, 55, 56, 56, 57, 57, 58, 58, n$1, n$1, n$1, n$1],
+      [n, n, n, n, 55, 55, 56, 56, 57, 57, 58, 58, n, n, n, n],
       // 3
-      [n$1, n$1, 105, 105, 59, 59, 109, 109, 110, 110, 60, 60, 107, 107, n$1, n$1],
+      [n, n, 105, 105, 59, 59, 109, 109, 110, 110, 60, 60, 107, 107, n, n],
       // 4
-      [n$1, n$1, 105, 105, 59, 59, 109, 109, 110, 110, 60, 60, 107, 107, n$1, n$1],
+      [n, n, 105, 105, 59, 59, 109, 109, 110, 110, 60, 60, 107, 107, n, n],
       // 4
-      [n$1, n$1, 106, 106, 61, 61, 111, 111, 112, 112, 62, 62, 108, 108, n$1, n$1],
+      [n, n, 106, 106, 61, 61, 111, 111, 112, 112, 62, 62, 108, 108, n, n],
       // 5
-      [n$1, n$1, 106, 106, 61, 61, 111, 111, 112, 112, 62, 62, 108, 108, n$1, n$1],
+      [n, n, 106, 106, 61, 61, 111, 111, 112, 112, 62, 62, 108, 108, n, n],
       // 5
-      [n$1, n$1, n$1, n$1, 63, 63, 64, 64, 65, 65, 66, 66, n$1, n$1, n$1, n$1],
+      [n, n, n, n, 63, 63, 64, 64, 65, 65, 66, 66, n, n, n, n],
       // 6
-      [n$1, n$1, n$1, n$1, 63, 63, 64, 64, 65, 65, 66, 66, n$1, n$1, n$1, n$1],
+      [n, n, n, n, 63, 63, 64, 64, 65, 65, 66, 66, n, n, n, n],
       // 6
-      [n$1, n$1, n$1, n$1, 152, 152, 79, 79, 80, 80, 153, 153, n$1, n$1, n$1, n$1],
+      [n, n, n, n, 152, 152, 79, 79, 80, 80, 153, 153, n, n, n, n],
       // 7
-      [n$1, n$1, n$1, n$1, 152, 152, 79, 79, 80, 80, 153, 153, n$1, n$1, n$1, n$1],
+      [n, n, n, n, 152, 152, 79, 79, 80, 80, 153, 153, n, n, n, n],
       // 7
-      [n$1, n$1, 155, 155, 103, 103, 87, 87, 88, 88, 104, 104, 154, 154, n$1, n$1],
+      [n, n, 155, 155, 103, 103, 87, 87, 88, 88, 104, 104, 154, 154, n, n],
       // 8
-      [n$1, n$1, 155, 155, 103, 103, 87, 87, 88, 88, 104, 104, 154, 154, n$1, n$1]
+      [n, n, 155, 155, 103, 103, 87, 87, 88, 88, 104, 104, 154, 154, n, n]
       // 8
     ],
     // level 3
     [
       // 1,  1,  2,  2,  3,  3,  4,  4,  5,  5,  6,  6,  7,  7,  8,  8
-      [n$1, n$1, n$1, n$1, n$1, n$1, 127, 127, 128, 128, n$1, n$1, n$1, n$1, n$1, n$1],
+      [n, n, n, n, n, n, 127, 127, 128, 128, n, n, n, n, n, n],
       // 1
-      [n$1, n$1, n$1, n$1, n$1, n$1, 127, 127, 128, 128, n$1, n$1, n$1, n$1, n$1, n$1],
+      [n, n, n, n, n, n, 127, 127, 128, 128, n, n, n, n, n, n],
       // 1
-      [n$1, n$1, n$1, n$1, n$1, n$1, 158, 158, 159, 159, n$1, n$1, n$1, n$1, n$1, n$1],
+      [n, n, n, n, n, n, 158, 158, 159, 159, n, n, n, n, n, n],
       // 2
-      [n$1, n$1, n$1, n$1, n$1, n$1, 158, 158, 159, 159, n$1, n$1, n$1, n$1, n$1, n$1],
+      [n, n, n, n, n, n, 158, 158, 159, 159, n, n, n, n, n, n],
       // 2
-      [n$1, n$1, n$1, n$1, n$1, n$1, 89, 89, 90, 90, n$1, n$1, n$1, n$1, n$1, n$1],
+      [n, n, n, n, n, n, 89, 89, 90, 90, n, n, n, n, n, n],
       // 3
-      [n$1, n$1, n$1, n$1, n$1, n$1, 89, 89, 90, 90, n$1, n$1, n$1, n$1, n$1, n$1],
+      [n, n, n, n, n, n, 89, 89, 90, 90, n, n, n, n, n, n],
       // 3
-      [n$1, n$1, n$1, n$1, 95, 95, 123, 123, 124, 124, 93, 93, n$1, n$1, n$1, n$1],
+      [n, n, n, n, 95, 95, 123, 123, 124, 124, 93, 93, n, n, n, n],
       // 4
-      [n$1, n$1, n$1, n$1, 95, 95, 123, 123, 124, 124, 93, 93, n$1, n$1, n$1, n$1],
+      [n, n, n, n, 95, 95, 123, 123, 124, 124, 93, 93, n, n, n, n],
       // 4
-      [n$1, n$1, n$1, n$1, 96, 96, 125, 125, 126, 126, 94, 94, n$1, n$1, n$1, n$1],
+      [n, n, n, n, 96, 96, 125, 125, 126, 126, 94, 94, n, n, n, n],
       // 5
-      [n$1, n$1, n$1, n$1, 96, 96, 125, 125, 126, 126, 94, 94, n$1, n$1, n$1, n$1],
+      [n, n, n, n, 96, 96, 125, 125, 126, 126, 94, 94, n, n, n, n],
       // 5
-      [n$1, n$1, n$1, n$1, n$1, n$1, 91, 91, 92, 92, n$1, n$1, n$1, n$1, n$1, n$1],
+      [n, n, n, n, n, n, 91, 91, 92, 92, n, n, n, n, n, n],
       // 6
-      [n$1, n$1, n$1, n$1, n$1, n$1, 91, 91, 92, 92, n$1, n$1, n$1, n$1, n$1, n$1],
+      [n, n, n, n, n, n, 91, 91, 92, 92, n, n, n, n, n, n],
       // 6
-      [n$1, n$1, n$1, n$1, n$1, n$1, 160, 160, 161, 161, n$1, n$1, n$1, n$1, n$1, n$1],
+      [n, n, n, n, n, n, 160, 160, 161, 161, n, n, n, n, n, n],
       // 7
-      [n$1, n$1, n$1, n$1, n$1, n$1, 160, 160, 161, 161, n$1, n$1, n$1, n$1, n$1, n$1],
+      [n, n, n, n, n, n, 160, 160, 161, 161, n, n, n, n, n, n],
       // 7
-      [n$1, n$1, n$1, n$1, n$1, n$1, 129, 129, 130, 130, n$1, n$1, n$1, n$1, n$1, n$1],
+      [n, n, n, n, n, n, 129, 129, 130, 130, n, n, n, n, n, n],
       // 8
-      [n$1, n$1, n$1, n$1, n$1, n$1, 129, 129, 130, 130, n$1, n$1, n$1, n$1, n$1, n$1]
+      [n, n, n, n, n, n, 129, 129, 130, 130, n, n, n, n, n, n]
       // 8
     ],
     // level 4
     [
       // 1,  1,  2,  2,  3,  3,  4,  4,  5,  5,  6,  6,  7,  7,  8,  8
-      [n$1, n$1, n$1, n$1, n$1, n$1, n$1, 144, 144, n$1, n$1, n$1, n$1, n$1, n$1, n$1],
+      [n, n, n, n, n, n, n, 144, 144, n, n, n, n, n, n, n],
       // 1
-      [n$1, n$1, n$1, n$1, n$1, n$1, n$1, 144, 144, n$1, n$1, n$1, n$1, n$1, n$1, n$1],
+      [n, n, n, n, n, n, n, 144, 144, n, n, n, n, n, n, n],
       // 1
-      [n$1, n$1, n$1, n$1, n$1, n$1, n$1, n$1, n$1, n$1, n$1, n$1, n$1, n$1, n$1, n$1],
+      [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n],
       // 2
-      [n$1, n$1, n$1, n$1, n$1, n$1, n$1, n$1, n$1, n$1, n$1, n$1, n$1, n$1, n$1, n$1],
+      [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n],
       // 2
-      [n$1, n$1, n$1, n$1, n$1, n$1, n$1, n$1, n$1, n$1, n$1, n$1, n$1, n$1, n$1, n$1],
+      [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n],
       // 3
-      [n$1, n$1, n$1, n$1, n$1, n$1, n$1, n$1, n$1, n$1, n$1, n$1, n$1, n$1, n$1, n$1],
+      [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n],
       // 3
-      [n$1, n$1, n$1, n$1, n$1, n$1, n$1, n$1, n$1, n$1, n$1, n$1, n$1, n$1, n$1, n$1],
+      [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n],
       // 4
-      [n$1, n$1, n$1, n$1, n$1, n$1, n$1, 131, 131, n$1, n$1, n$1, n$1, n$1, n$1, n$1],
+      [n, n, n, n, n, n, n, 131, 131, n, n, n, n, n, n, n],
       // 4
-      [n$1, n$1, n$1, n$1, n$1, n$1, n$1, 131, 131, n$1, n$1, n$1, n$1, n$1, n$1, n$1],
+      [n, n, n, n, n, n, n, 131, 131, n, n, n, n, n, n, n],
       // 5
-      [n$1, n$1, n$1, n$1, n$1, n$1, n$1, n$1, n$1, n$1, n$1, n$1, n$1, n$1, n$1, n$1],
+      [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n],
       // 5
-      [n$1, n$1, n$1, n$1, n$1, n$1, n$1, n$1, n$1, n$1, n$1, n$1, n$1, n$1, n$1, n$1],
+      [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n],
       // 6
-      [n$1, n$1, n$1, n$1, n$1, n$1, n$1, n$1, n$1, n$1, n$1, n$1, n$1, n$1, n$1, n$1],
+      [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n],
       // 6
-      [n$1, n$1, n$1, n$1, n$1, n$1, n$1, n$1, n$1, n$1, n$1, n$1, n$1, n$1, n$1, n$1],
+      [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n],
       // 7
-      [n$1, n$1, n$1, n$1, n$1, n$1, n$1, n$1, n$1, n$1, n$1, n$1, n$1, n$1, n$1, n$1],
+      [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n],
       // 7
-      [n$1, n$1, n$1, n$1, n$1, n$1, n$1, 145, 145, n$1, n$1, n$1, n$1, n$1, n$1, n$1],
+      [n, n, n, n, n, n, n, 145, 145, n, n, n, n, n, n, n],
       // 8
-      [n$1, n$1, n$1, n$1, n$1, n$1, n$1, 145, 145, n$1, n$1, n$1, n$1, n$1, n$1, n$1]
+      [n, n, n, n, n, n, n, 145, 145, n, n, n, n, n, n, n]
       // 8
     ]
   ];
-  var e$1, t$1 = "undefined" != typeof window ? window : void 0, i$1 = "undefined" != typeof globalThis ? globalThis : t$1, r$1 = Array.prototype, n = r$1.forEach, s$1 = r$1.indexOf, o = null == i$1 ? void 0 : i$1.navigator, a$1 = null == i$1 ? void 0 : i$1.document, l = null == i$1 ? void 0 : i$1.location, u = null == i$1 ? void 0 : i$1.fetch, c = null != i$1 && i$1.XMLHttpRequest && "withCredentials" in new i$1.XMLHttpRequest() ? i$1.XMLHttpRequest : void 0, d = null == i$1 ? void 0 : i$1.AbortController, h = null == o ? void 0 : o.userAgent, p = null != t$1 ? t$1 : {}, _ = { DEBUG: false, LIB_VERSION: "1.234.1" }, v = "$copy_autocapture", g2 = ["$snapshot", "$pageview", "$pageleave", "$set", "survey dismissed", "survey sent", "survey shown", "$identify", "$groupidentify", "$create_alias", "$$client_ingestion_warning", "$web_experiment_applied", "$feature_enrollment_update", "$feature_flag_called"];
-  !function(e2) {
-    e2.GZipJS = "gzip-js", e2.Base64 = "base64";
-  }(e$1 || (e$1 = {}));
-  var f = ["fatal", "error", "warning", "log", "info", "debug"];
-  function m(e2, t2) {
-    return -1 !== e2.indexOf(t2);
-  }
-  var y = function(e2) {
-    return e2.trim();
-  }, b = function(e2) {
-    return e2.replace(/^\$/, "");
-  };
-  var w = Array.isArray, S = Object.prototype, k = S.hasOwnProperty, E = S.toString, x = w || function(e2) {
-    return "[object Array]" === E.call(e2);
-  }, I = (e2) => "function" == typeof e2, C = (e2) => e2 === Object(e2) && !x(e2), P = (e2) => {
-    if (C(e2)) {
-      for (var t2 in e2) if (k.call(e2, t2)) return false;
-      return true;
-    }
-    return false;
-  }, F = (e2) => void 0 === e2, T = (e2) => "[object String]" == E.call(e2), R = (e2) => T(e2) && 0 === e2.trim().length, $ = (e2) => null === e2, O = (e2) => F(e2) || $(e2), M = (e2) => "[object Number]" == E.call(e2), A = (e2) => "[object Boolean]" === E.call(e2), L = (e2) => e2 instanceof FormData, D = (e2) => m(g2, e2), q = (e2) => {
-    var i2 = { _log: function(i3) {
-      if (t$1 && (_.DEBUG || p.POSTHOG_DEBUG) && !F(t$1.console) && t$1.console) {
-        for (var r2 = ("__rrweb_original__" in t$1.console[i3]) ? t$1.console[i3].__rrweb_original__ : t$1.console[i3], n2 = arguments.length, s2 = new Array(n2 > 1 ? n2 - 1 : 0), o2 = 1; o2 < n2; o2++) s2[o2 - 1] = arguments[o2];
-        r2(e2, ...s2);
-      }
-    }, info: function() {
-      for (var e3 = arguments.length, t2 = new Array(e3), r2 = 0; r2 < e3; r2++) t2[r2] = arguments[r2];
-      i2._log("log", ...t2);
-    }, warn: function() {
-      for (var e3 = arguments.length, t2 = new Array(e3), r2 = 0; r2 < e3; r2++) t2[r2] = arguments[r2];
-      i2._log("warn", ...t2);
-    }, error: function() {
-      for (var e3 = arguments.length, t2 = new Array(e3), r2 = 0; r2 < e3; r2++) t2[r2] = arguments[r2];
-      i2._log("error", ...t2);
-    }, critical: function() {
-      for (var t2 = arguments.length, i3 = new Array(t2), r2 = 0; r2 < t2; r2++) i3[r2] = arguments[r2];
-      console.error(e2, ...i3);
-    }, uninitializedWarning: (e3) => {
-      i2.error("You must initialize PostHog before calling ".concat(e3));
-    }, createLogger: (t2) => q("".concat(e2, " ").concat(t2)) };
-    return i2;
-  }, N = q("[PostHog.js]"), B = N.createLogger, H = B("[ExternalScriptsLoader]"), j = (e2, t2, i2) => {
-    if (e2.config.disable_external_dependency_loading) return H.warn("".concat(t2, " was requested but loading of external scripts is disabled.")), i2("Loading of external scripts is disabled");
-    var r2 = null == a$1 ? void 0 : a$1.querySelectorAll("script");
-    if (r2) {
-      for (var n2 = 0; n2 < r2.length; n2++) if (r2[n2].src === t2) return i2();
-    }
-    var s2 = () => {
-      if (!a$1) return i2("document not found");
-      var r3 = a$1.createElement("script");
-      if (r3.type = "text/javascript", r3.crossOrigin = "anonymous", r3.src = t2, r3.onload = (e3) => i2(void 0, e3), r3.onerror = (e3) => i2(e3), e2.config.prepare_external_dependency_script && (r3 = e2.config.prepare_external_dependency_script(r3)), !r3) return i2("prepare_external_dependency_script returned null");
-      var n3, s3 = a$1.querySelectorAll("body > script");
-      s3.length > 0 ? null === (n3 = s3[0].parentNode) || void 0 === n3 || n3.insertBefore(r3, s3[0]) : a$1.body.appendChild(r3);
-    };
-    null != a$1 && a$1.body ? s2() : null == a$1 || a$1.addEventListener("DOMContentLoaded", s2);
-  };
-  function U(e2, t2) {
-    var i2 = Object.keys(e2);
-    if (Object.getOwnPropertySymbols) {
-      var r2 = Object.getOwnPropertySymbols(e2);
-      t2 && (r2 = r2.filter(function(t3) {
-        return Object.getOwnPropertyDescriptor(e2, t3).enumerable;
-      })), i2.push.apply(i2, r2);
-    }
-    return i2;
-  }
-  function z(e2) {
-    for (var t2 = 1; t2 < arguments.length; t2++) {
-      var i2 = null != arguments[t2] ? arguments[t2] : {};
-      t2 % 2 ? U(Object(i2), true).forEach(function(t3) {
-        W(e2, t3, i2[t3]);
-      }) : Object.getOwnPropertyDescriptors ? Object.defineProperties(e2, Object.getOwnPropertyDescriptors(i2)) : U(Object(i2)).forEach(function(t3) {
-        Object.defineProperty(e2, t3, Object.getOwnPropertyDescriptor(i2, t3));
-      });
-    }
-    return e2;
-  }
-  function W(e2, t2, i2) {
-    return t2 in e2 ? Object.defineProperty(e2, t2, { value: i2, enumerable: true, configurable: true, writable: true }) : e2[t2] = i2, e2;
-  }
-  function V(e2, t2) {
-    if (null == e2) return {};
-    var i2, r2, n2 = function(e3, t3) {
-      if (null == e3) return {};
-      var i3, r3, n3 = {}, s3 = Object.keys(e3);
-      for (r3 = 0; r3 < s3.length; r3++) i3 = s3[r3], t3.indexOf(i3) >= 0 || (n3[i3] = e3[i3]);
-      return n3;
-    }(e2, t2);
-    if (Object.getOwnPropertySymbols) {
-      var s2 = Object.getOwnPropertySymbols(e2);
-      for (r2 = 0; r2 < s2.length; r2++) i2 = s2[r2], t2.indexOf(i2) >= 0 || Object.prototype.propertyIsEnumerable.call(e2, i2) && (n2[i2] = e2[i2]);
-    }
-    return n2;
-  }
-  p.__PosthogExtensions__ = p.__PosthogExtensions__ || {}, p.__PosthogExtensions__.loadExternalDependency = (e2, t2, i2) => {
-    var r2 = "/static/".concat(t2, ".js") + "?v=".concat(e2.version);
-    if ("remote-config" === t2 && (r2 = "/array/".concat(e2.config.token, "/config.js")), "toolbar" === t2) {
-      var n2 = 3e5, s2 = Math.floor(Date.now() / n2) * n2;
-      r2 = "".concat(r2, "&t=").concat(s2);
-    }
-    var o2 = e2.requestRouter.endpointFor("assets", r2);
-    j(e2, o2, i2);
-  }, p.__PosthogExtensions__.loadSiteApp = (e2, t2, i2) => {
-    var r2 = e2.requestRouter.endpointFor("api", t2);
-    j(e2, r2, i2);
-  };
-  var G = {};
-  function J(e2, t2, i2) {
-    if (x(e2)) {
-      if (n && e2.forEach === n) e2.forEach(t2, i2);
-      else if ("length" in e2 && e2.length === +e2.length) {
-        for (var r2 = 0, s2 = e2.length; r2 < s2; r2++) if (r2 in e2 && t2.call(i2, e2[r2], r2) === G) return;
-      }
-    }
-  }
-  function Y(e2, t2, i2) {
-    if (!O(e2)) {
-      if (x(e2)) return J(e2, t2, i2);
-      if (L(e2)) {
-        for (var r2 of e2.entries()) if (t2.call(i2, r2[1], r2[0]) === G) return;
-      } else for (var n2 in e2) if (k.call(e2, n2) && t2.call(i2, e2[n2], n2) === G) return;
-    }
-  }
-  var K = function(e2) {
-    for (var t2 = arguments.length, i2 = new Array(t2 > 1 ? t2 - 1 : 0), r2 = 1; r2 < t2; r2++) i2[r2 - 1] = arguments[r2];
-    return J(i2, function(t3) {
-      for (var i3 in t3) void 0 !== t3[i3] && (e2[i3] = t3[i3]);
-    }), e2;
-  }, X = function(e2) {
-    for (var t2 = arguments.length, i2 = new Array(t2 > 1 ? t2 - 1 : 0), r2 = 1; r2 < t2; r2++) i2[r2 - 1] = arguments[r2];
-    return J(i2, function(t3) {
-      J(t3, function(t4) {
-        e2.push(t4);
-      });
-    }), e2;
-  };
-  function Q(e2) {
-    for (var t2 = Object.keys(e2), i2 = t2.length, r2 = new Array(i2); i2--; ) r2[i2] = [t2[i2], e2[t2[i2]]];
-    return r2;
-  }
-  var Z = function(e2) {
-    try {
-      return e2();
-    } catch (e3) {
-      return;
-    }
-  }, ee = function(e2) {
-    return function() {
-      try {
-        for (var t2 = arguments.length, i2 = new Array(t2), r2 = 0; r2 < t2; r2++) i2[r2] = arguments[r2];
-        return e2.apply(this, i2);
-      } catch (e3) {
-        N.critical("Implementation error. Please turn on debug mode and open a ticket on https://app.posthog.com/home#panel=support%3Asupport%3A."), N.critical(e3);
-      }
-    };
-  }, te = function(e2) {
-    var t2 = {};
-    return Y(e2, function(e3, i2) {
-      T(e3) && e3.length > 0 && (t2[i2] = e3);
-    }), t2;
-  };
-  function ie(e2, t2) {
-    return i2 = e2, r2 = (e3) => T(e3) && !$(t2) ? e3.slice(0, t2) : e3, n2 = /* @__PURE__ */ new Set(), function e3(t3, i3) {
-      return t3 !== Object(t3) ? r2 ? r2(t3, i3) : t3 : n2.has(t3) ? void 0 : (n2.add(t3), x(t3) ? (s2 = [], J(t3, (t4) => {
-        s2.push(e3(t4));
-      })) : (s2 = {}, Y(t3, (t4, i4) => {
-        n2.has(t4) || (s2[i4] = e3(t4, i4));
-      })), s2);
-      var s2;
-    }(i2);
-    var i2, r2, n2;
-  }
-  var re = ["herokuapp.com", "vercel.app", "netlify.app"];
-  function ne(e2) {
-    var t2 = null == e2 ? void 0 : e2.hostname;
-    if (!T(t2)) return false;
-    var i2 = t2.split(".").slice(-2).join(".");
-    for (var r2 of re) if (i2 === r2) return false;
-    return true;
-  }
-  function se(e2, t2) {
-    for (var i2 = 0; i2 < e2.length; i2++) if (t2(e2[i2])) return e2[i2];
-  }
-  function oe(e2, t2, i2, r2) {
-    var { capture: n2 = false, passive: s2 = true } = null != r2 ? r2 : {};
-    null == e2 || e2.addEventListener(t2, i2, { capture: n2, passive: s2 });
-  }
-  var ae = "$people_distinct_id", le = "__alias", ue = "__timers", ce = "$autocapture_disabled_server_side", de = "$heatmaps_enabled_server_side", he = "$exception_capture_enabled_server_side", pe = "$web_vitals_enabled_server_side", _e = "$dead_clicks_enabled_server_side", ve = "$web_vitals_allowed_metrics", ge = "$session_recording_enabled_server_side", fe = "$console_log_recording_enabled_server_side", me = "$session_recording_network_payload_capture", ye = "$session_recording_masking", be = "$session_recording_canvas_recording", we = "$replay_sample_rate", Se = "$replay_minimum_duration", ke = "$replay_script_config", Ee = "$sesid", xe = "$session_is_sampled", Ie = "$session_recording_url_trigger_activated_session", Ce = "$session_recording_event_trigger_activated_session", Pe = "$enabled_feature_flags", Fe = "$early_access_features", Te = "$feature_flag_details", Re = "$stored_person_properties", $e = "$stored_group_properties", Oe = "$surveys", Me = "$surveys_activated", Ae = "$flag_call_reported", Le = "$user_state", De = "$client_session_props", qe = "$capture_rate_limit", Ne = "$initial_campaign_params", Be = "$initial_referrer_info", He = "$initial_person_info", je = "$epp", Ue = "__POSTHOG_TOOLBAR__", ze = "$posthog_cookieless", We = [ae, le, "__cmpns", ue, ge, de, Ee, Pe, Le, Fe, Te, $e, Re, Oe, Ae, De, qe, Ne, Be, je];
-  function Ve(e2) {
-    var t2;
-    return e2 instanceof Element && (e2.id === Ue || !(null === (t2 = e2.closest) || void 0 === t2 || !t2.call(e2, ".toolbar-global-fade-container")));
-  }
-  function Ge(e2) {
-    return !!e2 && 1 === e2.nodeType;
-  }
-  function Je(e2, t2) {
-    return !!e2 && !!e2.tagName && e2.tagName.toLowerCase() === t2.toLowerCase();
-  }
-  function Ye(e2) {
-    return !!e2 && 3 === e2.nodeType;
-  }
-  function Ke(e2) {
-    return !!e2 && 11 === e2.nodeType;
-  }
-  function Xe(e2) {
-    return e2 ? y(e2).split(/\s+/) : [];
-  }
-  function Qe(e2) {
-    var i2 = null == t$1 ? void 0 : t$1.location.href;
-    return !!(i2 && e2 && e2.some((e3) => i2.match(e3)));
-  }
-  function Ze(e2) {
-    var t2 = "";
-    switch (typeof e2.className) {
-      case "string":
-        t2 = e2.className;
-        break;
-      case "object":
-        t2 = (e2.className && "baseVal" in e2.className ? e2.className.baseVal : null) || e2.getAttribute("class") || "";
-        break;
-      default:
-        t2 = "";
-    }
-    return Xe(t2);
-  }
-  function et(e2) {
-    return O(e2) ? null : y(e2).split(/(\s+)/).filter((e3) => _t(e3)).join("").replace(/[\r\n]/g, " ").replace(/[ ]+/g, " ").substring(0, 255);
-  }
-  function tt(e2) {
-    var t2 = "";
-    return ot(e2) && !at(e2) && e2.childNodes && e2.childNodes.length && Y(e2.childNodes, function(e3) {
-      var i2;
-      Ye(e3) && e3.textContent && (t2 += null !== (i2 = et(e3.textContent)) && void 0 !== i2 ? i2 : "");
-    }), y(t2);
-  }
-  function it(e2) {
-    return F(e2.target) ? e2.srcElement || null : null !== (t2 = e2.target) && void 0 !== t2 && t2.shadowRoot ? e2.composedPath()[0] || null : e2.target || null;
-    var t2;
-  }
-  var rt = ["a", "button", "form", "input", "select", "textarea", "label"];
-  function nt(e2) {
-    var t2 = e2.parentNode;
-    return !(!t2 || !Ge(t2)) && t2;
-  }
-  function st(e2, i2) {
-    var r2 = arguments.length > 2 && void 0 !== arguments[2] ? arguments[2] : void 0, n2 = arguments.length > 3 ? arguments[3] : void 0, s2 = arguments.length > 4 ? arguments[4] : void 0;
-    if (!t$1 || !e2 || Je(e2, "html") || !Ge(e2)) return false;
-    if (null != r2 && r2.url_allowlist && !Qe(r2.url_allowlist)) return false;
-    if (null != r2 && r2.url_ignorelist && Qe(r2.url_ignorelist)) return false;
-    if (null != r2 && r2.dom_event_allowlist) {
-      var o2 = r2.dom_event_allowlist;
-      if (o2 && !o2.some((e3) => i2.type === e3)) return false;
-    }
-    for (var a2 = false, l2 = [e2], u2 = true, c2 = e2; c2.parentNode && !Je(c2, "body"); ) if (Ke(c2.parentNode)) l2.push(c2.parentNode.host), c2 = c2.parentNode.host;
-    else {
-      if (!(u2 = nt(c2))) break;
-      if (n2 || rt.indexOf(u2.tagName.toLowerCase()) > -1) a2 = true;
-      else {
-        var d2 = t$1.getComputedStyle(u2);
-        d2 && "pointer" === d2.getPropertyValue("cursor") && (a2 = true);
-      }
-      l2.push(u2), c2 = u2;
-    }
-    if (!function(e3, t2) {
-      var i3 = null == t2 ? void 0 : t2.element_allowlist;
-      if (F(i3)) return true;
-      var r3 = function(e4) {
-        if (i3.some((t3) => e4.tagName.toLowerCase() === t3)) return { v: true };
-      };
-      for (var n3 of e3) {
-        var s3 = r3(n3);
-        if ("object" == typeof s3) return s3.v;
-      }
-      return false;
-    }(l2, r2)) return false;
-    if (!function(e3, t2) {
-      var i3 = null == t2 ? void 0 : t2.css_selector_allowlist;
-      if (F(i3)) return true;
-      var r3 = function(e4) {
-        if (i3.some((t3) => e4.matches(t3))) return { v: true };
-      };
-      for (var n3 of e3) {
-        var s3 = r3(n3);
-        if ("object" == typeof s3) return s3.v;
-      }
-      return false;
-    }(l2, r2)) return false;
-    var h2 = t$1.getComputedStyle(e2);
-    if (h2 && "pointer" === h2.getPropertyValue("cursor") && "click" === i2.type) return true;
-    var p2 = e2.tagName.toLowerCase();
-    switch (p2) {
-      case "html":
-        return false;
-      case "form":
-        return (s2 || ["submit"]).indexOf(i2.type) >= 0;
-      case "input":
-      case "select":
-      case "textarea":
-        return (s2 || ["change", "click"]).indexOf(i2.type) >= 0;
-      default:
-        return a2 ? (s2 || ["click"]).indexOf(i2.type) >= 0 : (s2 || ["click"]).indexOf(i2.type) >= 0 && (rt.indexOf(p2) > -1 || "true" === e2.getAttribute("contenteditable"));
-    }
-  }
-  function ot(e2) {
-    for (var t2 = e2; t2.parentNode && !Je(t2, "body"); t2 = t2.parentNode) {
-      var i2 = Ze(t2);
-      if (m(i2, "ph-sensitive") || m(i2, "ph-no-capture")) return false;
-    }
-    if (m(Ze(e2), "ph-include")) return true;
-    var r2 = e2.type || "";
-    if (T(r2)) switch (r2.toLowerCase()) {
-      case "hidden":
-      case "password":
-        return false;
-    }
-    var n2 = e2.name || e2.id || "";
-    if (T(n2)) {
-      if (/^cc|cardnum|ccnum|creditcard|csc|cvc|cvv|exp|pass|pwd|routing|seccode|securitycode|securitynum|socialsec|socsec|ssn/i.test(n2.replace(/[^a-zA-Z0-9]/g, ""))) return false;
-    }
-    return true;
-  }
-  function at(e2) {
-    return !!(Je(e2, "input") && !["button", "checkbox", "submit", "reset"].includes(e2.type) || Je(e2, "select") || Je(e2, "textarea") || "true" === e2.getAttribute("contenteditable"));
-  }
-  var lt = "(4[0-9]{12}(?:[0-9]{3})?)|(5[1-5][0-9]{14})|(6(?:011|5[0-9]{2})[0-9]{12})|(3[47][0-9]{13})|(3(?:0[0-5]|[68][0-9])[0-9]{11})|((?:2131|1800|35[0-9]{3})[0-9]{11})", ut = new RegExp("^(?:".concat(lt, ")$")), ct = new RegExp(lt), dt = "\\d{3}-?\\d{2}-?\\d{4}", ht = new RegExp("^(".concat(dt, ")$")), pt = new RegExp("(".concat(dt, ")"));
-  function _t(e2) {
-    var t2 = !(arguments.length > 1 && void 0 !== arguments[1]) || arguments[1];
-    if (O(e2)) return false;
-    if (T(e2)) {
-      if (e2 = y(e2), (t2 ? ut : ct).test((e2 || "").replace(/[- ]/g, ""))) return false;
-      if ((t2 ? ht : pt).test(e2)) return false;
-    }
-    return true;
-  }
-  function vt(e2) {
-    var t2 = tt(e2);
-    return _t(t2 = "".concat(t2, " ").concat(gt(e2)).trim()) ? t2 : "";
-  }
-  function gt(e2) {
-    var t2 = "";
-    return e2 && e2.childNodes && e2.childNodes.length && Y(e2.childNodes, function(e3) {
-      var i2;
-      if (e3 && "span" === (null === (i2 = e3.tagName) || void 0 === i2 ? void 0 : i2.toLowerCase())) try {
-        var r2 = tt(e3);
-        t2 = "".concat(t2, " ").concat(r2).trim(), e3.childNodes && e3.childNodes.length && (t2 = "".concat(t2, " ").concat(gt(e3)).trim());
-      } catch (e4) {
-        N.error("[AutoCapture]", e4);
-      }
-    }), t2;
-  }
-  function ft(e2) {
-    return function(e3) {
-      var t2 = e3.map((e4) => {
-        var t3, i2, r2 = "";
-        if (e4.tag_name && (r2 += e4.tag_name), e4.attr_class) for (var n2 of (e4.attr_class.sort(), e4.attr_class)) r2 += ".".concat(n2.replace(/"/g, ""));
-        var s2 = z(z(z(z({}, e4.text ? { text: e4.text } : {}), {}, { "nth-child": null !== (t3 = e4.nth_child) && void 0 !== t3 ? t3 : 0, "nth-of-type": null !== (i2 = e4.nth_of_type) && void 0 !== i2 ? i2 : 0 }, e4.href ? { href: e4.href } : {}), e4.attr_id ? { attr_id: e4.attr_id } : {}), e4.attributes), o2 = {};
-        return Q(s2).sort((e5, t4) => {
-          var [i3] = e5, [r3] = t4;
-          return i3.localeCompare(r3);
-        }).forEach((e5) => {
-          var [t4, i3] = e5;
-          return o2[mt(t4.toString())] = mt(i3.toString());
-        }), r2 += ":", r2 += Q(s2).map((e5) => {
-          var [t4, i3] = e5;
-          return "".concat(t4, '="').concat(i3, '"');
-        }).join("");
-      });
-      return t2.join(";");
-    }(function(e3) {
-      return e3.map((e4) => {
-        var t2, i2, r2 = { text: null === (t2 = e4.$el_text) || void 0 === t2 ? void 0 : t2.slice(0, 400), tag_name: e4.tag_name, href: null === (i2 = e4.attr__href) || void 0 === i2 ? void 0 : i2.slice(0, 2048), attr_class: yt(e4), attr_id: e4.attr__id, nth_child: e4.nth_child, nth_of_type: e4.nth_of_type, attributes: {} };
-        return Q(e4).filter((e5) => {
-          var [t3] = e5;
-          return 0 === t3.indexOf("attr__");
-        }).forEach((e5) => {
-          var [t3, i3] = e5;
-          return r2.attributes[t3] = i3;
-        }), r2;
-      });
-    }(e2));
-  }
-  function mt(e2) {
-    return e2.replace(/"|\\"/g, '\\"');
-  }
-  function yt(e2) {
-    var t2 = e2.attr__class;
-    return t2 ? x(t2) ? t2 : Xe(t2) : void 0;
-  }
-  class bt {
-    constructor() {
-      this.clicks = [];
-    }
-    isRageClick(e2, t2, i2) {
-      var r2 = this.clicks[this.clicks.length - 1];
-      if (r2 && Math.abs(e2 - r2.x) + Math.abs(t2 - r2.y) < 30 && i2 - r2.timestamp < 1e3) {
-        if (this.clicks.push({ x: e2, y: t2, timestamp: i2 }), 3 === this.clicks.length) return true;
-      } else this.clicks = [{ x: e2, y: t2, timestamp: i2 }];
-      return false;
-    }
-  }
-  var wt = ["localhost", "127.0.0.1"], St = (e2) => {
-    var t2 = null == a$1 ? void 0 : a$1.createElement("a");
-    return F(t2) ? null : (t2.href = e2, t2);
-  }, kt = function(e2) {
-    var t2, i2, r2 = arguments.length > 1 && void 0 !== arguments[1] ? arguments[1] : "&", n2 = [];
-    return Y(e2, function(e3, r3) {
-      F(e3) || F(r3) || "undefined" === r3 || (t2 = encodeURIComponent(((e4) => e4 instanceof File)(e3) ? e3.name : e3.toString()), i2 = encodeURIComponent(r3), n2[n2.length] = i2 + "=" + t2);
-    }), n2.join(r2);
-  }, Et = function(e2, t2) {
-    for (var i2, r2 = ((e2.split("#")[0] || "").split(/\?(.*)/)[1] || "").replace(/^\?+/g, "").split("&"), n2 = 0; n2 < r2.length; n2++) {
-      var s2 = r2[n2].split("=");
-      if (s2[0] === t2) {
-        i2 = s2;
-        break;
-      }
-    }
-    if (!x(i2) || i2.length < 2) return "";
-    var o2 = i2[1];
-    try {
-      o2 = decodeURIComponent(o2);
-    } catch (e3) {
-      N.error("Skipping decoding for malformed query param: " + o2);
-    }
-    return o2.replace(/\+/g, " ");
-  }, xt = function(e2, t2, i2) {
-    if (!e2 || !t2 || !t2.length) return e2;
-    for (var r2 = e2.split("#"), n2 = r2[0] || "", s2 = r2[1], o2 = n2.split("?"), a2 = o2[1], l2 = o2[0], u2 = (a2 || "").split("&"), c2 = [], d2 = 0; d2 < u2.length; d2++) {
-      var h2 = u2[d2].split("=");
-      x(h2) && (t2.includes(h2[0]) ? c2.push(h2[0] + "=" + i2) : c2.push(u2[d2]));
-    }
-    var p2 = l2;
-    return null != a2 && (p2 += "?" + c2.join("&")), null != s2 && (p2 += "#" + s2), p2;
-  }, It = function(e2, t2) {
-    var i2 = e2.match(new RegExp(t2 + "=([^&]*)"));
-    return i2 ? i2[1] : null;
-  }, Ct = B("[AutoCapture]");
-  function Pt(e2, t2) {
-    return t2.length > e2 ? t2.slice(0, e2) + "..." : t2;
-  }
-  function Ft(e2) {
-    if (e2.previousElementSibling) return e2.previousElementSibling;
-    var t2 = e2;
-    do {
-      t2 = t2.previousSibling;
-    } while (t2 && !Ge(t2));
-    return t2;
-  }
-  function Tt(e2, t2, i2, r2) {
-    var n2 = e2.tagName.toLowerCase(), s2 = { tag_name: n2 };
-    rt.indexOf(n2) > -1 && !i2 && ("a" === n2.toLowerCase() || "button" === n2.toLowerCase() ? s2.$el_text = Pt(1024, vt(e2)) : s2.$el_text = Pt(1024, tt(e2)));
-    var o2 = Ze(e2);
-    o2.length > 0 && (s2.classes = o2.filter(function(e3) {
-      return "" !== e3;
-    })), Y(e2.attributes, function(i3) {
-      var n3;
-      if ((!at(e2) || -1 !== ["name", "id", "class", "aria-label"].indexOf(i3.name)) && ((null == r2 || !r2.includes(i3.name)) && !t2 && _t(i3.value) && (n3 = i3.name, !T(n3) || "_ngcontent" !== n3.substring(0, 10) && "_nghost" !== n3.substring(0, 7)))) {
-        var o3 = i3.value;
-        "class" === i3.name && (o3 = Xe(o3).join(" ")), s2["attr__" + i3.name] = Pt(1024, o3);
-      }
-    });
-    for (var a2 = 1, l2 = 1, u2 = e2; u2 = Ft(u2); ) a2++, u2.tagName === e2.tagName && l2++;
-    return s2.nth_child = a2, s2.nth_of_type = l2, s2;
-  }
-  function Rt(e2, i2) {
-    for (var r2, n2, { e: s2, maskAllElementAttributes: o2, maskAllText: a2, elementAttributeIgnoreList: l2, elementsChainAsString: u2 } = i2, c2 = [e2], d2 = e2; d2.parentNode && !Je(d2, "body"); ) Ke(d2.parentNode) ? (c2.push(d2.parentNode.host), d2 = d2.parentNode.host) : (c2.push(d2.parentNode), d2 = d2.parentNode);
-    var h2, p2 = [], _2 = {}, v2 = false, g3 = false;
-    if (Y(c2, (e3) => {
-      var t2 = ot(e3);
-      "a" === e3.tagName.toLowerCase() && (v2 = e3.getAttribute("href"), v2 = t2 && v2 && _t(v2) && v2), m(Ze(e3), "ph-no-capture") && (g3 = true), p2.push(Tt(e3, o2, a2, l2));
-      var i3 = function(e4) {
-        if (!ot(e4)) return {};
-        var t3 = {};
-        return Y(e4.attributes, function(e5) {
-          if (e5.name && 0 === e5.name.indexOf("data-ph-capture-attribute")) {
-            var i4 = e5.name.replace("data-ph-capture-attribute-", ""), r3 = e5.value;
-            i4 && r3 && _t(r3) && (t3[i4] = r3);
-          }
-        }), t3;
-      }(e3);
-      K(_2, i3);
-    }), g3) return { props: {}, explicitNoCapture: g3 };
-    if (a2 || ("a" === e2.tagName.toLowerCase() || "button" === e2.tagName.toLowerCase() ? p2[0].$el_text = vt(e2) : p2[0].$el_text = tt(e2)), v2) {
-      var f2, y2;
-      p2[0].attr__href = v2;
-      var b2 = null === (f2 = St(v2)) || void 0 === f2 ? void 0 : f2.host, w2 = null == t$1 || null === (y2 = t$1.location) || void 0 === y2 ? void 0 : y2.host;
-      b2 && w2 && b2 !== w2 && (h2 = v2);
-    }
-    return { props: K({ $event_type: s2.type, $ce_version: 1 }, u2 ? {} : { $elements: p2 }, { $elements_chain: ft(p2) }, null !== (r2 = p2[0]) && void 0 !== r2 && r2.$el_text ? { $el_text: null === (n2 = p2[0]) || void 0 === n2 ? void 0 : n2.$el_text } : {}, h2 && "click" === s2.type ? { $external_click_url: h2 } : {}, _2) };
-  }
-  class $t {
-    constructor(e2) {
-      W(this, "_initialized", false), W(this, "_isDisabledServerSide", null), W(this, "rageclicks", new bt()), W(this, "_elementsChainAsString", false), this.instance = e2, this._elementSelectors = null;
-    }
-    get config() {
-      var e2, t2, i2 = C(this.instance.config.autocapture) ? this.instance.config.autocapture : {};
-      return i2.url_allowlist = null === (e2 = i2.url_allowlist) || void 0 === e2 ? void 0 : e2.map((e3) => new RegExp(e3)), i2.url_ignorelist = null === (t2 = i2.url_ignorelist) || void 0 === t2 ? void 0 : t2.map((e3) => new RegExp(e3)), i2;
-    }
-    _addDomEventHandlers() {
-      if (this.isBrowserSupported()) {
-        if (t$1 && a$1) {
-          var e2 = (e3) => {
-            e3 = e3 || (null == t$1 ? void 0 : t$1.event);
-            try {
-              this._captureEvent(e3);
-            } catch (e4) {
-              Ct.error("Failed to capture event", e4);
-            }
-          };
-          if (oe(a$1, "submit", e2, { capture: true }), oe(a$1, "change", e2, { capture: true }), oe(a$1, "click", e2, { capture: true }), this.config.capture_copied_text) {
-            var i2 = (e3) => {
-              e3 = e3 || (null == t$1 ? void 0 : t$1.event), this._captureEvent(e3, v);
-            };
-            oe(a$1, "copy", i2, { capture: true }), oe(a$1, "cut", i2, { capture: true });
-          }
-        }
-      } else Ct.info("Disabling Automatic Event Collection because this browser is not supported");
-    }
-    startIfEnabled() {
-      this.isEnabled && !this._initialized && (this._addDomEventHandlers(), this._initialized = true);
-    }
-    onRemoteConfig(e2) {
-      e2.elementsChainAsString && (this._elementsChainAsString = e2.elementsChainAsString), this.instance.persistence && this.instance.persistence.register({ [ce]: !!e2.autocapture_opt_out }), this._isDisabledServerSide = !!e2.autocapture_opt_out, this.startIfEnabled();
-    }
-    setElementSelectors(e2) {
-      this._elementSelectors = e2;
-    }
-    getElementSelectors(e2) {
-      var t2, i2 = [];
-      return null === (t2 = this._elementSelectors) || void 0 === t2 || t2.forEach((t3) => {
-        var r2 = null == a$1 ? void 0 : a$1.querySelectorAll(t3);
-        null == r2 || r2.forEach((r3) => {
-          e2 === r3 && i2.push(t3);
-        });
-      }), i2;
-    }
-    get isEnabled() {
-      var e2, t2, i2 = null === (e2 = this.instance.persistence) || void 0 === e2 ? void 0 : e2.props[ce], r2 = this._isDisabledServerSide;
-      if ($(r2) && !A(i2) && !this.instance.config.advanced_disable_decide) return false;
-      var n2 = null !== (t2 = this._isDisabledServerSide) && void 0 !== t2 ? t2 : !!i2;
-      return !!this.instance.config.autocapture && !n2;
-    }
-    _captureEvent(e2) {
-      var i2 = arguments.length > 1 && void 0 !== arguments[1] ? arguments[1] : "$autocapture";
-      if (this.isEnabled) {
-        var r2, n2 = it(e2);
-        if (Ye(n2) && (n2 = n2.parentNode || null), "$autocapture" === i2 && "click" === e2.type && e2 instanceof MouseEvent) this.instance.config.rageclick && null !== (r2 = this.rageclicks) && void 0 !== r2 && r2.isRageClick(e2.clientX, e2.clientY, (/* @__PURE__ */ new Date()).getTime()) && this._captureEvent(e2, "$rageclick");
-        var s2 = i2 === v;
-        if (n2 && st(n2, e2, this.config, s2, s2 ? ["copy", "cut"] : void 0)) {
-          var { props: o2, explicitNoCapture: a2 } = Rt(n2, { e: e2, maskAllElementAttributes: this.instance.config.mask_all_element_attributes, maskAllText: this.instance.config.mask_all_text, elementAttributeIgnoreList: this.config.element_attribute_ignorelist, elementsChainAsString: this._elementsChainAsString });
-          if (a2) return false;
-          var l2 = this.getElementSelectors(n2);
-          if (l2 && l2.length > 0 && (o2.$element_selectors = l2), i2 === v) {
-            var u2, c2 = et(null == t$1 || null === (u2 = t$1.getSelection()) || void 0 === u2 ? void 0 : u2.toString()), d2 = e2.type || "clipboard";
-            if (!c2) return false;
-            o2.$selected_content = c2, o2.$copy_type = d2;
-          }
-          return this.instance.capture(i2, o2), true;
-        }
-      }
-    }
-    isBrowserSupported() {
-      return I(null == a$1 ? void 0 : a$1.querySelectorAll);
-    }
-  }
-  Math.trunc || (Math.trunc = function(e2) {
-    return e2 < 0 ? Math.ceil(e2) : Math.floor(e2);
-  }), Number.isInteger || (Number.isInteger = function(e2) {
-    return M(e2) && isFinite(e2) && Math.floor(e2) === e2;
-  });
-  var Ot = "0123456789abcdef";
-  class Mt {
-    constructor(e2) {
-      if (this.bytes = e2, 16 !== e2.length) throw new TypeError("not 128-bit length");
-    }
-    static fromFieldsV7(e2, t2, i2, r2) {
-      if (!Number.isInteger(e2) || !Number.isInteger(t2) || !Number.isInteger(i2) || !Number.isInteger(r2) || e2 < 0 || t2 < 0 || i2 < 0 || r2 < 0 || e2 > 281474976710655 || t2 > 4095 || i2 > 1073741823 || r2 > 4294967295) throw new RangeError("invalid field value");
-      var n2 = new Uint8Array(16);
-      return n2[0] = e2 / Math.pow(2, 40), n2[1] = e2 / Math.pow(2, 32), n2[2] = e2 / Math.pow(2, 24), n2[3] = e2 / Math.pow(2, 16), n2[4] = e2 / Math.pow(2, 8), n2[5] = e2, n2[6] = 112 | t2 >>> 8, n2[7] = t2, n2[8] = 128 | i2 >>> 24, n2[9] = i2 >>> 16, n2[10] = i2 >>> 8, n2[11] = i2, n2[12] = r2 >>> 24, n2[13] = r2 >>> 16, n2[14] = r2 >>> 8, n2[15] = r2, new Mt(n2);
-    }
-    toString() {
-      for (var e2 = "", t2 = 0; t2 < this.bytes.length; t2++) e2 = e2 + Ot.charAt(this.bytes[t2] >>> 4) + Ot.charAt(15 & this.bytes[t2]), 3 !== t2 && 5 !== t2 && 7 !== t2 && 9 !== t2 || (e2 += "-");
-      if (36 !== e2.length) throw new Error("Invalid UUIDv7 was generated");
-      return e2;
-    }
-    clone() {
-      return new Mt(this.bytes.slice(0));
-    }
-    equals(e2) {
-      return 0 === this.compareTo(e2);
-    }
-    compareTo(e2) {
-      for (var t2 = 0; t2 < 16; t2++) {
-        var i2 = this.bytes[t2] - e2.bytes[t2];
-        if (0 !== i2) return Math.sign(i2);
-      }
-      return 0;
-    }
-  }
-  class At {
-    constructor() {
-      W(this, "timestamp", 0), W(this, "counter", 0), W(this, "random", new qt());
-    }
-    generate() {
-      var e2 = this.generateOrAbort();
-      if (F(e2)) {
-        this.timestamp = 0;
-        var t2 = this.generateOrAbort();
-        if (F(t2)) throw new Error("Could not generate UUID after timestamp reset");
-        return t2;
-      }
-      return e2;
-    }
-    generateOrAbort() {
-      var e2 = Date.now();
-      if (e2 > this.timestamp) this.timestamp = e2, this.resetCounter();
-      else {
-        if (!(e2 + 1e4 > this.timestamp)) return;
-        this.counter++, this.counter > 4398046511103 && (this.timestamp++, this.resetCounter());
-      }
-      return Mt.fromFieldsV7(this.timestamp, Math.trunc(this.counter / Math.pow(2, 30)), this.counter & Math.pow(2, 30) - 1, this.random.nextUint32());
-    }
-    resetCounter() {
-      this.counter = 1024 * this.random.nextUint32() + (1023 & this.random.nextUint32());
-    }
-  }
-  var Lt, Dt = (e2) => {
-    if ("undefined" != typeof UUIDV7_DENY_WEAK_RNG && UUIDV7_DENY_WEAK_RNG) throw new Error("no cryptographically strong RNG available");
-    for (var t2 = 0; t2 < e2.length; t2++) e2[t2] = 65536 * Math.trunc(65536 * Math.random()) + Math.trunc(65536 * Math.random());
-    return e2;
-  };
-  t$1 && !F(t$1.crypto) && crypto.getRandomValues && (Dt = (e2) => crypto.getRandomValues(e2));
-  class qt {
-    constructor() {
-      W(this, "buffer", new Uint32Array(8)), W(this, "cursor", 1 / 0);
-    }
-    nextUint32() {
-      return this.cursor >= this.buffer.length && (Dt(this.buffer), this.cursor = 0), this.buffer[this.cursor++];
-    }
-  }
-  var Nt = () => Bt().toString(), Bt = () => (Lt || (Lt = new At())).generate(), Ht = "Thu, 01 Jan 1970 00:00:00 GMT", jt = "";
-  var Ut = /[a-z0-9][a-z0-9-]+\.[a-z]{2,}$/i;
-  function zt(e2, t2) {
-    if (t2) {
-      var i2 = function(e3) {
-        var t3 = arguments.length > 1 && void 0 !== arguments[1] ? arguments[1] : a$1;
-        if (jt) return jt;
-        if (!t3) return "";
-        if (["localhost", "127.0.0.1"].includes(e3)) return "";
-        for (var i3 = e3.split("."), r3 = Math.min(i3.length, 8), n2 = "dmn_chk_" + Nt(), s2 = new RegExp("(^|;)\\s*" + n2 + "=1"); !jt && r3--; ) {
-          var o2 = i3.slice(r3).join("."), l2 = n2 + "=1;domain=." + o2;
-          t3.cookie = l2, s2.test(t3.cookie) && (t3.cookie = l2 + ";expires=" + Ht, jt = o2);
-        }
-        return jt;
-      }(e2);
-      if (!i2) {
-        var r2 = ((e3) => {
-          var t3 = e3.match(Ut);
-          return t3 ? t3[0] : "";
-        })(e2);
-        r2 !== i2 && N.info("Warning: cookie subdomain discovery mismatch", r2, i2), i2 = r2;
-      }
-      return i2 ? "; domain=." + i2 : "";
-    }
-    return "";
-  }
-  var Wt, Vt = { is_supported: () => !!a$1, error: function(e2) {
-    N.error("cookieStore error: " + e2);
-  }, get: function(e2) {
-    if (a$1) {
-      try {
-        for (var t2 = e2 + "=", i2 = a$1.cookie.split(";").filter((e3) => e3.length), r2 = 0; r2 < i2.length; r2++) {
-          for (var n2 = i2[r2]; " " == n2.charAt(0); ) n2 = n2.substring(1, n2.length);
-          if (0 === n2.indexOf(t2)) return decodeURIComponent(n2.substring(t2.length, n2.length));
-        }
-      } catch (e3) {
-      }
-      return null;
-    }
-  }, parse: function(e2) {
-    var t2;
-    try {
-      t2 = JSON.parse(Vt.get(e2)) || {};
-    } catch (e3) {
-    }
-    return t2;
-  }, set: function(e2, t2, i2, r2, n2) {
-    if (a$1) try {
-      var s2 = "", o2 = "", l2 = zt(a$1.location.hostname, r2);
-      if (i2) {
-        var u2 = /* @__PURE__ */ new Date();
-        u2.setTime(u2.getTime() + 24 * i2 * 60 * 60 * 1e3), s2 = "; expires=" + u2.toUTCString();
-      }
-      n2 && (o2 = "; secure");
-      var c2 = e2 + "=" + encodeURIComponent(JSON.stringify(t2)) + s2 + "; SameSite=Lax; path=/" + l2 + o2;
-      return c2.length > 3686.4 && N.warn("cookieStore warning: large cookie, len=" + c2.length), a$1.cookie = c2, c2;
-    } catch (e3) {
-      return;
-    }
-  }, remove: function(e2, t2) {
-    try {
-      Vt.set(e2, "", -1, t2);
-    } catch (e3) {
-      return;
-    }
-  } }, Gt = null, Jt = { is_supported: function() {
-    if (!$(Gt)) return Gt;
-    var e2 = true;
-    if (F(t$1)) e2 = false;
-    else try {
-      var i2 = "__mplssupport__";
-      Jt.set(i2, "xyz"), '"xyz"' !== Jt.get(i2) && (e2 = false), Jt.remove(i2);
-    } catch (t2) {
-      e2 = false;
-    }
-    return e2 || N.error("localStorage unsupported; falling back to cookie store"), Gt = e2, e2;
-  }, error: function(e2) {
-    N.error("localStorage error: " + e2);
-  }, get: function(e2) {
-    try {
-      return null == t$1 ? void 0 : t$1.localStorage.getItem(e2);
-    } catch (e3) {
-      Jt.error(e3);
-    }
-    return null;
-  }, parse: function(e2) {
-    try {
-      return JSON.parse(Jt.get(e2)) || {};
-    } catch (e3) {
-    }
-    return null;
-  }, set: function(e2, i2) {
-    try {
-      null == t$1 || t$1.localStorage.setItem(e2, JSON.stringify(i2));
-    } catch (e3) {
-      Jt.error(e3);
-    }
-  }, remove: function(e2) {
-    try {
-      null == t$1 || t$1.localStorage.removeItem(e2);
-    } catch (e3) {
-      Jt.error(e3);
-    }
-  } }, Yt = ["distinct_id", Ee, xe, je, He], Kt = z(z({}, Jt), {}, { parse: function(e2) {
-    try {
-      var t2 = {};
-      try {
-        t2 = Vt.parse(e2) || {};
-      } catch (e3) {
-      }
-      var i2 = K(t2, JSON.parse(Jt.get(e2) || "{}"));
-      return Jt.set(e2, i2), i2;
-    } catch (e3) {
-    }
-    return null;
-  }, set: function(e2, t2, i2, r2, n2, s2) {
-    try {
-      Jt.set(e2, t2, void 0, void 0, s2);
-      var o2 = {};
-      Yt.forEach((e3) => {
-        t2[e3] && (o2[e3] = t2[e3]);
-      }), Object.keys(o2).length && Vt.set(e2, o2, i2, r2, n2, s2);
-    } catch (e3) {
-      Jt.error(e3);
-    }
-  }, remove: function(e2, i2) {
-    try {
-      null == t$1 || t$1.localStorage.removeItem(e2), Vt.remove(e2, i2);
-    } catch (e3) {
-      Jt.error(e3);
-    }
-  } }), Xt = {}, Qt = { is_supported: function() {
-    return true;
-  }, error: function(e2) {
-    N.error("memoryStorage error: " + e2);
-  }, get: function(e2) {
-    return Xt[e2] || null;
-  }, parse: function(e2) {
-    return Xt[e2] || null;
-  }, set: function(e2, t2) {
-    Xt[e2] = t2;
-  }, remove: function(e2) {
-    delete Xt[e2];
-  } }, Zt = null, ei = { is_supported: function() {
-    if (!$(Zt)) return Zt;
-    if (Zt = true, F(t$1)) Zt = false;
-    else try {
-      var e2 = "__support__";
-      ei.set(e2, "xyz"), '"xyz"' !== ei.get(e2) && (Zt = false), ei.remove(e2);
-    } catch (e3) {
-      Zt = false;
-    }
-    return Zt;
-  }, error: function(e2) {
-    N.error("sessionStorage error: ", e2);
-  }, get: function(e2) {
-    try {
-      return null == t$1 ? void 0 : t$1.sessionStorage.getItem(e2);
-    } catch (e3) {
-      ei.error(e3);
-    }
-    return null;
-  }, parse: function(e2) {
-    try {
-      return JSON.parse(ei.get(e2)) || null;
-    } catch (e3) {
-    }
-    return null;
-  }, set: function(e2, i2) {
-    try {
-      null == t$1 || t$1.sessionStorage.setItem(e2, JSON.stringify(i2));
-    } catch (e3) {
-      ei.error(e3);
-    }
-  }, remove: function(e2) {
-    try {
-      null == t$1 || t$1.sessionStorage.removeItem(e2);
-    } catch (e3) {
-      ei.error(e3);
-    }
-  } };
-  !function(e2) {
-    e2[e2.PENDING = -1] = "PENDING", e2[e2.DENIED = 0] = "DENIED", e2[e2.GRANTED = 1] = "GRANTED";
-  }(Wt || (Wt = {}));
-  class ti {
-    constructor(e2) {
-      this.instance = e2;
-    }
-    get config() {
-      return this.instance.config;
-    }
-    get consent() {
-      return this.getDnt() ? Wt.DENIED : this.storedConsent;
-    }
-    isOptedOut() {
-      return this.consent === Wt.DENIED || this.consent === Wt.PENDING && this.config.opt_out_capturing_by_default;
-    }
-    isOptedIn() {
-      return !this.isOptedOut();
-    }
-    optInOut(e2) {
-      this.storage.set(this.storageKey, e2 ? 1 : 0, this.config.cookie_expiration, this.config.cross_subdomain_cookie, this.config.secure_cookie);
-    }
-    reset() {
-      this.storage.remove(this.storageKey, this.config.cross_subdomain_cookie);
-    }
-    get storageKey() {
-      var { token: e2, opt_out_capturing_cookie_prefix: t2 } = this.instance.config;
-      return (t2 || "__ph_opt_in_out_") + e2;
-    }
-    get storedConsent() {
-      var e2 = this.storage.get(this.storageKey);
-      return "1" === e2 ? Wt.GRANTED : "0" === e2 ? Wt.DENIED : Wt.PENDING;
-    }
-    get storage() {
-      if (!this._storage) {
-        var e2 = this.config.opt_out_capturing_persistence_type;
-        this._storage = "localStorage" === e2 ? Jt : Vt;
-        var t2 = "localStorage" === e2 ? Vt : Jt;
-        t2.get(this.storageKey) && (this._storage.get(this.storageKey) || this.optInOut("1" === t2.get(this.storageKey)), t2.remove(this.storageKey, this.config.cross_subdomain_cookie));
-      }
-      return this._storage;
-    }
-    getDnt() {
-      return !!this.config.respect_dnt && !!se([null == o ? void 0 : o.doNotTrack, null == o ? void 0 : o.msDoNotTrack, p.doNotTrack], (e2) => m([true, 1, "1", "yes"], e2));
-    }
-  }
-  var ii = B("[Dead Clicks]"), ri = () => true, ni = (e2) => {
-    var t2, i2 = !(null === (t2 = e2.instance.persistence) || void 0 === t2 || !t2.get_property(_e)), r2 = e2.instance.config.capture_dead_clicks;
-    return A(r2) ? r2 : i2;
-  };
-  class si {
-    get lazyLoadedDeadClicksAutocapture() {
-      return this._lazyLoadedDeadClicksAutocapture;
-    }
-    constructor(e2, t2, i2) {
-      this.instance = e2, this.isEnabled = t2, this.onCapture = i2, this.startIfEnabled();
-    }
-    onRemoteConfig(e2) {
-      this.instance.persistence && this.instance.persistence.register({ [_e]: null == e2 ? void 0 : e2.captureDeadClicks }), this.startIfEnabled();
-    }
-    startIfEnabled() {
-      this.isEnabled(this) && this.loadScript(() => {
-        this.start();
-      });
-    }
-    loadScript(e2) {
-      var t2, i2, r2;
-      null !== (t2 = p.__PosthogExtensions__) && void 0 !== t2 && t2.initDeadClicksAutocapture && e2(), null === (i2 = p.__PosthogExtensions__) || void 0 === i2 || null === (r2 = i2.loadExternalDependency) || void 0 === r2 || r2.call(i2, this.instance, "dead-clicks-autocapture", (t3) => {
-        t3 ? ii.error("failed to load script", t3) : e2();
-      });
-    }
-    start() {
-      var e2;
-      if (a$1) {
-        if (!this._lazyLoadedDeadClicksAutocapture && null !== (e2 = p.__PosthogExtensions__) && void 0 !== e2 && e2.initDeadClicksAutocapture) {
-          var t2 = C(this.instance.config.capture_dead_clicks) ? this.instance.config.capture_dead_clicks : {};
-          t2.__onCapture = this.onCapture, this._lazyLoadedDeadClicksAutocapture = p.__PosthogExtensions__.initDeadClicksAutocapture(this.instance, t2), this._lazyLoadedDeadClicksAutocapture.start(a$1), ii.info("starting...");
-        }
-      } else ii.error("`document` not found. Cannot start.");
-    }
-    stop() {
-      this._lazyLoadedDeadClicksAutocapture && (this._lazyLoadedDeadClicksAutocapture.stop(), this._lazyLoadedDeadClicksAutocapture = void 0, ii.info("stopping..."));
-    }
-  }
-  var oi = B("[ExceptionAutocapture]");
-  class ai {
-    constructor(e2) {
-      var i2;
-      W(this, "startCapturing", () => {
-        var e3, i3, r2, n2, s2, o2;
-        if (t$1 && this.isEnabled) {
-          var a2 = null === (e3 = p.__PosthogExtensions__) || void 0 === e3 || null === (i3 = e3.errorWrappingFunctions) || void 0 === i3 ? void 0 : i3.wrapOnError, l2 = null === (r2 = p.__PosthogExtensions__) || void 0 === r2 || null === (n2 = r2.errorWrappingFunctions) || void 0 === n2 ? void 0 : n2.wrapUnhandledRejection, u2 = null === (s2 = p.__PosthogExtensions__) || void 0 === s2 || null === (o2 = s2.errorWrappingFunctions) || void 0 === o2 ? void 0 : o2.wrapConsoleError;
-          if (a2 && l2 && u2) try {
-            this.unwrapOnError || (this.unwrapOnError = a2(this.captureException.bind(this))), this.unwrapUnhandledRejection || (this.unwrapUnhandledRejection = l2(this.captureException.bind(this))), this.unwrapConsoleError || (this.unwrapConsoleError = u2(this.captureException.bind(this)));
-          } catch (e4) {
-            oi.error("failed to start", e4), this.stopCapturing();
-          }
-          else oi.error("failed to load error wrapping functions - cannot start");
-        }
-      }), this.instance = e2, this.remoteEnabled = !(null === (i2 = this.instance.persistence) || void 0 === i2 || !i2.props[he]), this.config = this.requiredConfig(), this.startIfEnabled();
-    }
-    requiredConfig() {
-      var e2 = this.instance.config.capture_exceptions, t2 = { capture_unhandled_errors: false, capture_unhandled_rejections: false, capture_console_errors: false };
-      return C(e2) ? t2 = z(z({}, t2), e2) : (F(e2) ? this.remoteEnabled : e2) && (t2 = z(z({}, t2), {}, { capture_unhandled_errors: true, capture_unhandled_rejections: true })), t2;
-    }
-    get isEnabled() {
-      return this.config.capture_console_errors || this.config.capture_unhandled_errors || this.config.capture_unhandled_rejections;
-    }
-    get hasHandlers() {
-      return !F(this.unwrapOnError) && !F(this.unwrapUnhandledRejection) && !F(this.unwrapConsoleError);
-    }
-    startIfEnabled() {
-      this.isEnabled && !this.hasHandlers && (oi.info("enabled, starting..."), this.loadScript(this.startCapturing));
-    }
-    loadScript(e2) {
-      var t2, i2;
-      this.hasHandlers && e2(), null === (t2 = p.__PosthogExtensions__) || void 0 === t2 || null === (i2 = t2.loadExternalDependency) || void 0 === i2 || i2.call(t2, this.instance, "exception-autocapture", (t3) => {
-        if (t3) return oi.error("failed to load script", t3);
-        e2();
-      });
-    }
-    stopCapturing() {
-      var e2, t2, i2;
-      null === (e2 = this.unwrapOnError) || void 0 === e2 || e2.call(this), this.unwrapOnError = void 0, null === (t2 = this.unwrapUnhandledRejection) || void 0 === t2 || t2.call(this), this.unwrapUnhandledRejection = void 0, null === (i2 = this.unwrapConsoleError) || void 0 === i2 || i2.call(this), this.unwrapConsoleError = void 0;
-    }
-    onRemoteConfig(e2) {
-      var t2 = e2.autocaptureExceptions;
-      this.remoteEnabled = !!t2 || false, this.config = this.requiredConfig(), this.instance.persistence && this.instance.persistence.register({ [he]: this.remoteEnabled }), this.startIfEnabled();
-    }
-    captureException(e2) {
-      var t2 = this.instance.requestRouter.endpointFor("ui");
-      e2.$exception_personURL = "".concat(t2, "/project/").concat(this.instance.config.token, "/person/").concat(this.instance.get_distinct_id()), this.instance.exceptions.sendExceptionEvent(e2);
-    }
-  }
-  function li(e2) {
-    return !F(Event) && ui(e2, Event);
-  }
-  function ui(e2, t2) {
-    try {
-      return e2 instanceof t2;
-    } catch (e3) {
-      return false;
-    }
-  }
-  function ci(e2, t2) {
-    return Object.prototype.toString.call(e2) === "[object ".concat(t2, "]");
-  }
-  function di(e2) {
-    return ci(e2, "DOMError");
-  }
-  var hi = /\(error: (.*)\)/, pi = 50, _i = "?";
-  function vi(e2, t2, i2, r2) {
-    var n2 = { platform: "web:javascript", filename: e2, function: "<anonymous>" === t2 ? _i : t2, in_app: true };
-    return F(i2) || (n2.lineno = i2), F(r2) || (n2.colno = r2), n2;
-  }
-  var gi = /^\s*at (\S+?)(?::(\d+))(?::(\d+))\s*$/i, fi = /^\s*at (?:(.+?\)(?: \[.+\])?|.*?) ?\((?:address at )?)?(?:async )?((?:<anonymous>|[-a-z]+:|.*bundle|\/)?.*?)(?::(\d+))?(?::(\d+))?\)?\s*$/i, mi = /\((\S*)(?::(\d+))(?::(\d+))\)/, yi = /^\s*(.*?)(?:\((.*?)\))?(?:^|@)?((?:[-a-z]+)?:\/.*?|\[native code\]|[^@]*(?:bundle|\d+\.js)|\/[\w\-. /=]+)(?::(\d+))?(?::(\d+))?\s*$/i, bi = /(\S+) line (\d+)(?: > eval line \d+)* > eval/i, wi = function() {
-    for (var e2 = arguments.length, t2 = new Array(e2), i2 = 0; i2 < e2; i2++) t2[i2] = arguments[i2];
-    var r2 = t2.sort((e3, t3) => e3[0] - t3[0]).map((e3) => e3[1]);
-    return function(e3) {
-      for (var t3 = arguments.length > 1 && void 0 !== arguments[1] ? arguments[1] : 0, i3 = [], n2 = e3.split("\n"), s2 = t3; s2 < n2.length; s2++) {
-        var o2 = n2[s2];
-        if (!(o2.length > 1024)) {
-          var a2 = hi.test(o2) ? o2.replace(hi, "$1") : o2;
-          if (!a2.match(/\S*Error: /)) {
-            for (var l2 of r2) {
-              var u2 = l2(a2);
-              if (u2) {
-                i3.push(u2);
-                break;
-              }
-            }
-            if (i3.length >= pi) break;
-          }
-        }
-      }
-      return function(e4) {
-        if (!e4.length) return [];
-        var t4 = Array.from(e4);
-        return t4.reverse(), t4.slice(0, pi).map((e5) => z(z({}, e5), {}, { filename: e5.filename || Si(t4).filename, function: e5.function || _i }));
-      }(i3);
-    };
-  }(...[[30, (e2) => {
-    var t2 = gi.exec(e2);
-    if (t2) {
-      var [, i2, r2, n2] = t2;
-      return vi(i2, _i, +r2, +n2);
-    }
-    var s2 = fi.exec(e2);
-    if (s2) {
-      if (s2[2] && 0 === s2[2].indexOf("eval")) {
-        var o2 = mi.exec(s2[2]);
-        o2 && (s2[2] = o2[1], s2[3] = o2[2], s2[4] = o2[3]);
-      }
-      var [a2, l2] = Ii(s2[1] || _i, s2[2]);
-      return vi(l2, a2, s2[3] ? +s2[3] : void 0, s2[4] ? +s2[4] : void 0);
-    }
-  }], [50, (e2) => {
-    var t2 = yi.exec(e2);
-    if (t2) {
-      if (t2[3] && t2[3].indexOf(" > eval") > -1) {
-        var i2 = bi.exec(t2[3]);
-        i2 && (t2[1] = t2[1] || "eval", t2[3] = i2[1], t2[4] = i2[2], t2[5] = "");
-      }
-      var r2 = t2[3], n2 = t2[1] || _i;
-      return [n2, r2] = Ii(n2, r2), vi(r2, n2, t2[4] ? +t2[4] : void 0, t2[5] ? +t2[5] : void 0);
-    }
-  }]]);
-  function Si(e2) {
-    return e2[e2.length - 1] || {};
-  }
-  var ki, Ei, xi, Ii = (e2, t2) => {
-    var i2 = -1 !== e2.indexOf("safari-extension"), r2 = -1 !== e2.indexOf("safari-web-extension");
-    return i2 || r2 ? [-1 !== e2.indexOf("@") ? e2.split("@")[0] : _i, i2 ? "safari-extension:".concat(t2) : "safari-web-extension:".concat(t2)] : [e2, t2];
-  };
-  var Ci = /^(?:[Uu]ncaught (?:exception: )?)?(?:((?:Eval|Internal|Range|Reference|Syntax|Type|URI|)Error): )?(.*)$/i;
-  function Pi(e2) {
-    var t2 = arguments.length > 1 && void 0 !== arguments[1] ? arguments[1] : 0, i2 = e2.stacktrace || e2.stack || "", r2 = function(e3) {
-      if (e3 && Fi.test(e3.message)) return 1;
-      return 0;
-    }(e2);
-    try {
-      var n2 = wi, s2 = function(e3, t3) {
-        var i3 = function(e4) {
-          var t4 = globalThis._posthogChunkIds;
-          if (!t4) return {};
-          var i4 = Object.keys(t4);
-          return xi && i4.length === Ei || (Ei = i4.length, xi = i4.reduce((i5, r3) => {
-            ki || (ki = {});
-            var n3 = ki[r3];
-            if (n3) i5[n3[0]] = n3[1];
-            else for (var s3 = e4(r3), o2 = s3.length - 1; o2 >= 0; o2--) {
-              var a2 = s3[o2], l2 = null == a2 ? void 0 : a2.filename, u2 = t4[r3];
-              if (l2 && u2) {
-                i5[l2] = u2, ki[r3] = [l2, u2];
-                break;
-              }
-            }
-            return i5;
-          }, {})), xi;
-        }(t3);
-        return e3.forEach((e4) => {
-          e4.filename && (e4.chunk_id = i3[e4.filename]);
-        }), e3;
-      }(n2(i2, r2), n2);
-      return s2.slice(0, s2.length - t2);
-    } catch (e3) {
-    }
-    return [];
-  }
-  var Fi = /Minified React error #\d+;/i;
-  function Ti(e2, t2) {
-    var i2, r2, n2 = Pi(e2), s2 = null === (i2 = null == t2 ? void 0 : t2.handled) || void 0 === i2 || i2, o2 = null !== (r2 = null == t2 ? void 0 : t2.synthetic) && void 0 !== r2 && r2;
-    return { $exception_list: [{ type: null != t2 && t2.overrideExceptionType ? t2.overrideExceptionType : e2.name, value: null != t2 && t2.overrideExceptionMessage ? t2.overrideExceptionMessage : function(e3) {
-      var t3 = e3.message;
-      if (t3.error && "string" == typeof t3.error.message) return t3.error.message;
-      return t3;
-    }(e2), stacktrace: { frames: n2, type: "raw" }, mechanism: { handled: s2, synthetic: o2 } }], $exception_level: "error" };
-  }
-  function Ri(e2, t2) {
-    var i2, r2, n2, s2 = null === (i2 = null == t2 ? void 0 : t2.handled) || void 0 === i2 || i2, o2 = null === (r2 = null == t2 ? void 0 : t2.synthetic) || void 0 === r2 || r2, a2 = { type: null != t2 && t2.overrideExceptionType ? t2.overrideExceptionType : null !== (n2 = null == t2 ? void 0 : t2.defaultExceptionType) && void 0 !== n2 ? n2 : "Error", value: null != t2 && t2.overrideExceptionMessage ? t2.overrideExceptionMessage : e2 || (null == t2 ? void 0 : t2.defaultExceptionMessage), mechanism: { handled: s2, synthetic: o2 } };
-    if (null != t2 && t2.syntheticException) {
-      var l2 = Pi(t2.syntheticException, 1);
-      l2.length && (a2.stacktrace = { frames: l2, type: "raw" });
-    }
-    return { $exception_list: [a2], $exception_level: "error" };
-  }
-  function $i(e2) {
-    return T(e2) && !R(e2) && f.indexOf(e2) >= 0;
-  }
-  function Oi(e2, t2) {
-    var i2, r2, n2 = null === (i2 = null == t2 ? void 0 : t2.handled) || void 0 === i2 || i2, s2 = null === (r2 = null == t2 ? void 0 : t2.synthetic) || void 0 === r2 || r2, o2 = null != t2 && t2.overrideExceptionType ? t2.overrideExceptionType : li(e2) ? e2.constructor.name : "Error", a2 = null != t2 && t2.overrideExceptionMessage ? t2.overrideExceptionMessage : "Non-Error ".concat("exception", " captured with keys: ", function(e3) {
-      var t3 = arguments.length > 1 && void 0 !== arguments[1] ? arguments[1] : 40, i3 = Object.keys(e3);
-      if (i3.sort(), !i3.length) return "[object has no keys]";
-      for (var r3 = i3.length; r3 > 0; r3--) {
-        var n3 = i3.slice(0, r3).join(", ");
-        if (!(n3.length > t3)) return r3 === i3.length || n3.length <= t3 ? n3 : "".concat(n3.slice(0, t3), "...");
-      }
-      return "";
-    }(e2)), l2 = { type: o2, value: a2, mechanism: { handled: n2, synthetic: s2 } };
-    if (null != t2 && t2.syntheticException) {
-      var u2 = Pi(null == t2 ? void 0 : t2.syntheticException, 1);
-      u2.length && (l2.stacktrace = { frames: u2, type: "raw" });
-    }
-    return { $exception_list: [l2], $exception_level: $i(e2.level) ? e2.level : "error" };
-  }
-  function Mi(e2, t2) {
-    var { error: i2, event: r2 } = e2, n2 = { $exception_list: [] }, s2 = i2 || r2;
-    if (di(s2) || function(e3) {
-      return ci(e3, "DOMException");
-    }(s2)) {
-      var o2 = s2;
-      if (function(e3) {
-        return "stack" in e3;
-      }(s2)) n2 = Ti(s2, t2);
-      else {
-        var a2 = o2.name || (di(o2) ? "DOMError" : "DOMException"), l2 = o2.message ? "".concat(a2, ": ").concat(o2.message) : a2, u2 = di(o2) ? "DOMError" : "DOMException";
-        n2 = Ri(l2, z(z({}, t2), {}, { overrideExceptionType: u2, defaultExceptionMessage: l2 }));
-      }
-      return "code" in o2 && (n2.$exception_DOMException_code = "".concat(o2.code)), n2;
-    }
-    if (function(e3) {
-      return ci(e3, "ErrorEvent");
-    }(s2) && s2.error) return Ti(s2.error, t2);
-    if (function(e3) {
-      switch (Object.prototype.toString.call(e3)) {
-        case "[object Error]":
-        case "[object Exception]":
-        case "[object DOMException]":
-        case "[object DOMError]":
-          return true;
-        default:
-          return ui(e3, Error);
-      }
-    }(s2)) return Ti(s2, t2);
-    if (function(e3) {
-      return ci(e3, "Object");
-    }(s2) || li(s2)) return Oi(s2, t2);
-    if (F(i2) && T(r2)) {
-      var c2 = "Error", d2 = r2, h2 = r2.match(Ci);
-      return h2 && (c2 = h2[1], d2 = h2[2]), Ri(d2, z(z({}, t2), {}, { overrideExceptionType: c2, defaultExceptionMessage: d2 }));
-    }
-    return Ri(s2, t2);
-  }
-  function Ai(e2) {
-    var t2, i2;
-    return (null === (t2 = JSON.stringify(e2, (i2 = [], function(e3, t3) {
-      if (C(t3)) {
-        for (; i2.length > 0 && i2[i2.length - 1] !== this; ) i2.pop();
-        return i2.includes(t3) ? "[Circular]" : (i2.push(t3), t3);
-      }
-      return t3;
-    }))) || void 0 === t2 ? void 0 : t2.length) || 0;
-  }
-  function Li(e2) {
-    var t2 = arguments.length > 1 && void 0 !== arguments[1] ? arguments[1] : 66060288e-1;
-    if (e2.size >= t2 && e2.data.length > 1) {
-      var i2 = Math.floor(e2.data.length / 2), r2 = e2.data.slice(0, i2), n2 = e2.data.slice(i2);
-      return [Li({ size: Ai(r2), data: r2, sessionId: e2.sessionId, windowId: e2.windowId }), Li({ size: Ai(n2), data: n2, sessionId: e2.sessionId, windowId: e2.windowId })].flatMap((e3) => e3);
-    }
-    return [e2];
-  }
-  var Di = ((e2) => (e2[e2.DomContentLoaded = 0] = "DomContentLoaded", e2[e2.Load = 1] = "Load", e2[e2.FullSnapshot = 2] = "FullSnapshot", e2[e2.IncrementalSnapshot = 3] = "IncrementalSnapshot", e2[e2.Meta = 4] = "Meta", e2[e2.Custom = 5] = "Custom", e2[e2.Plugin = 6] = "Plugin", e2))(Di || {}), qi = ((e2) => (e2[e2.Mutation = 0] = "Mutation", e2[e2.MouseMove = 1] = "MouseMove", e2[e2.MouseInteraction = 2] = "MouseInteraction", e2[e2.Scroll = 3] = "Scroll", e2[e2.ViewportResize = 4] = "ViewportResize", e2[e2.Input = 5] = "Input", e2[e2.TouchMove = 6] = "TouchMove", e2[e2.MediaInteraction = 7] = "MediaInteraction", e2[e2.StyleSheetRule = 8] = "StyleSheetRule", e2[e2.CanvasMutation = 9] = "CanvasMutation", e2[e2.Font = 10] = "Font", e2[e2.Log = 11] = "Log", e2[e2.Drag = 12] = "Drag", e2[e2.StyleDeclaration = 13] = "StyleDeclaration", e2[e2.Selection = 14] = "Selection", e2[e2.AdoptedStyleSheet = 15] = "AdoptedStyleSheet", e2[e2.CustomElement = 16] = "CustomElement", e2))(qi || {}), Ni = "[SessionRecording]", Bi = "redacted", Hi = { initiatorTypes: ["audio", "beacon", "body", "css", "early-hint", "embed", "fetch", "frame", "iframe", "icon", "image", "img", "input", "link", "navigation", "object", "ping", "script", "track", "video", "xmlhttprequest"], maskRequestFn: (e2) => e2, recordHeaders: false, recordBody: false, recordInitialRequests: false, recordPerformance: false, performanceEntryTypeToObserve: ["first-input", "navigation", "paint", "resource"], payloadSizeLimitBytes: 1e6, payloadHostDenyList: [".lr-ingest.io", ".ingest.sentry.io", ".clarity.ms", "analytics.google.com"] }, ji = ["authorization", "x-forwarded-for", "authorization", "cookie", "set-cookie", "x-api-key", "x-real-ip", "remote-addr", "forwarded", "proxy-authorization", "x-csrf-token", "x-csrftoken", "x-xsrf-token"], Ui = ["password", "secret", "passwd", "api_key", "apikey", "auth", "credentials", "mysql_pwd", "privatekey", "private_key", "token"], zi = ["/s/", "/e/", "/i/"];
-  function Wi(e2, t2, i2, r2) {
-    if (O(e2)) return e2;
-    var n2 = (null == t2 ? void 0 : t2["content-length"]) || function(e3) {
-      return new Blob([e3]).size;
-    }(e2);
-    return T(n2) && (n2 = parseInt(n2)), n2 > i2 ? Ni + " ".concat(r2, " body too large to record (").concat(n2, " bytes)") : e2;
-  }
-  function Vi(e2, t2) {
-    if (O(e2)) return e2;
-    var i2 = e2;
-    return _t(i2, false) || (i2 = Ni + " " + t2 + " body " + Bi), Y(Ui, (e3) => {
-      var r2, n2;
-      null !== (r2 = i2) && void 0 !== r2 && r2.length && -1 !== (null === (n2 = i2) || void 0 === n2 ? void 0 : n2.indexOf(e3)) && (i2 = Ni + " " + t2 + " body " + Bi + " as might contain: " + e3);
-    }), i2;
-  }
-  var Gi = (e2, t2) => {
-    var i2, r2, n2, s2 = { payloadSizeLimitBytes: Hi.payloadSizeLimitBytes, performanceEntryTypeToObserve: [...Hi.performanceEntryTypeToObserve], payloadHostDenyList: [...t2.payloadHostDenyList || [], ...Hi.payloadHostDenyList] }, o2 = false !== e2.session_recording.recordHeaders && t2.recordHeaders, a2 = false !== e2.session_recording.recordBody && t2.recordBody, l2 = false !== e2.capture_performance && t2.recordPerformance, u2 = (i2 = s2, n2 = Math.min(1e6, null !== (r2 = i2.payloadSizeLimitBytes) && void 0 !== r2 ? r2 : 1e6), (e3) => (null != e3 && e3.requestBody && (e3.requestBody = Wi(e3.requestBody, e3.requestHeaders, n2, "Request")), null != e3 && e3.responseBody && (e3.responseBody = Wi(e3.responseBody, e3.responseHeaders, n2, "Response")), e3)), c2 = (t3) => {
-      return u2(((e3, t4) => {
-        var i4, r4 = St(e3.name), n3 = 0 === t4.indexOf("http") ? null === (i4 = St(t4)) || void 0 === i4 ? void 0 : i4.pathname : t4;
-        "/" === n3 && (n3 = "");
-        var s3 = null == r4 ? void 0 : r4.pathname.replace(n3 || "", "");
-        if (!(r4 && s3 && zi.some((e4) => 0 === s3.indexOf(e4)))) return e3;
-      })((r3 = (i3 = t3).requestHeaders, O(r3) || Y(Object.keys(null != r3 ? r3 : {}), (e3) => {
-        ji.includes(e3.toLowerCase()) && (r3[e3] = Bi);
-      }), i3), e2.api_host));
-      var i3, r3;
-    }, d2 = I(e2.session_recording.maskNetworkRequestFn);
-    return d2 && I(e2.session_recording.maskCapturedNetworkRequestFn) && N.warn("Both `maskNetworkRequestFn` and `maskCapturedNetworkRequestFn` are defined. `maskNetworkRequestFn` will be ignored."), d2 && (e2.session_recording.maskCapturedNetworkRequestFn = (t3) => {
-      var i3 = e2.session_recording.maskNetworkRequestFn({ url: t3.name });
-      return z(z({}, t3), {}, { name: null == i3 ? void 0 : i3.url });
-    }), s2.maskRequestFn = I(e2.session_recording.maskCapturedNetworkRequestFn) ? (t3) => {
-      var i3, r3, n3, s3 = c2(t3);
-      return s3 && null !== (i3 = null === (r3 = (n3 = e2.session_recording).maskCapturedNetworkRequestFn) || void 0 === r3 ? void 0 : r3.call(n3, s3)) && void 0 !== i3 ? i3 : void 0;
-    } : (e3) => function(e4) {
-      if (!F(e4)) return e4.requestBody = Vi(e4.requestBody, "Request"), e4.responseBody = Vi(e4.responseBody, "Response"), e4;
-    }(c2(e3)), z(z(z({}, Hi), s2), {}, { recordHeaders: o2, recordBody: a2, recordPerformance: l2, recordInitialRequests: l2 });
-  };
-  function Ji(e2, t2, i2, r2, n2) {
-    return t2 > i2 && (N.warn("min cannot be greater than max."), t2 = i2), M(e2) ? e2 > i2 ? (r2 && N.warn(r2 + " cannot be  greater than max: " + i2 + ". Using max value instead."), i2) : e2 < t2 ? (r2 && N.warn(r2 + " cannot be less than min: " + t2 + ". Using min value instead."), t2) : e2 : (r2 && N.warn(r2 + " must be a number. using max or fallback. max: " + i2 + ", fallback: " + n2), Ji(n2 || i2, t2, i2, r2));
-  }
-  class Yi {
-    constructor(e2) {
-      var t2, i2, r2 = arguments.length > 1 && void 0 !== arguments[1] ? arguments[1] : {};
-      W(this, "bucketSize", 100), W(this, "refillRate", 10), W(this, "mutationBuckets", {}), W(this, "loggedTracker", {}), W(this, "refillBuckets", () => {
-        Object.keys(this.mutationBuckets).forEach((e3) => {
-          this.mutationBuckets[e3] = this.mutationBuckets[e3] + this.refillRate, this.mutationBuckets[e3] >= this.bucketSize && delete this.mutationBuckets[e3];
-        });
-      }), W(this, "getNodeOrRelevantParent", (e3) => {
-        var t3 = this.rrweb.mirror.getNode(e3);
-        if ("svg" !== (null == t3 ? void 0 : t3.nodeName) && t3 instanceof Element) {
-          var i3 = t3.closest("svg");
-          if (i3) return [this.rrweb.mirror.getId(i3), i3];
-        }
-        return [e3, t3];
-      }), W(this, "numberOfChanges", (e3) => {
-        var t3, i3, r3, n2, s2, o2, a2, l2;
-        return (null !== (t3 = null === (i3 = e3.removes) || void 0 === i3 ? void 0 : i3.length) && void 0 !== t3 ? t3 : 0) + (null !== (r3 = null === (n2 = e3.attributes) || void 0 === n2 ? void 0 : n2.length) && void 0 !== r3 ? r3 : 0) + (null !== (s2 = null === (o2 = e3.texts) || void 0 === o2 ? void 0 : o2.length) && void 0 !== s2 ? s2 : 0) + (null !== (a2 = null === (l2 = e3.adds) || void 0 === l2 ? void 0 : l2.length) && void 0 !== a2 ? a2 : 0);
-      }), W(this, "throttleMutations", (e3) => {
-        if (3 !== e3.type || 0 !== e3.data.source) return e3;
-        var t3 = e3.data, i3 = this.numberOfChanges(t3);
-        t3.attributes && (t3.attributes = t3.attributes.filter((e4) => {
-          var t4, i4, r4, [n2, s2] = this.getNodeOrRelevantParent(e4.id);
-          if (0 === this.mutationBuckets[n2]) return false;
-          (this.mutationBuckets[n2] = null !== (t4 = this.mutationBuckets[n2]) && void 0 !== t4 ? t4 : this.bucketSize, this.mutationBuckets[n2] = Math.max(this.mutationBuckets[n2] - 1, 0), 0 === this.mutationBuckets[n2]) && (this.loggedTracker[n2] || (this.loggedTracker[n2] = true, null === (i4 = (r4 = this.options).onBlockedNode) || void 0 === i4 || i4.call(r4, n2, s2)));
-          return e4;
-        }));
-        var r3 = this.numberOfChanges(t3);
-        return 0 !== r3 || i3 === r3 ? e3 : void 0;
-      }), this.rrweb = e2, this.options = r2, this.refillRate = Ji(null !== (t2 = this.options.refillRate) && void 0 !== t2 ? t2 : this.refillRate, 0, 100, "mutation throttling refill rate"), this.bucketSize = Ji(null !== (i2 = this.options.bucketSize) && void 0 !== i2 ? i2 : this.bucketSize, 0, 100, "mutation throttling bucket size"), setInterval(() => {
-        this.refillBuckets();
-      }, 1e3);
-    }
-  }
-  var Ki = Uint8Array, Xi = Uint16Array, Qi = Uint32Array, Zi = new Ki([0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0, 0, 0, 0]), er = new Ki([0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13, 0, 0]), tr = new Ki([16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15]), ir = function(e2, t2) {
-    for (var i2 = new Xi(31), r2 = 0; r2 < 31; ++r2) i2[r2] = t2 += 1 << e2[r2 - 1];
-    var n2 = new Qi(i2[30]);
-    for (r2 = 1; r2 < 30; ++r2) for (var s2 = i2[r2]; s2 < i2[r2 + 1]; ++s2) n2[s2] = s2 - i2[r2] << 5 | r2;
-    return [i2, n2];
-  }, rr = ir(Zi, 2), nr = rr[0], sr = rr[1];
-  nr[28] = 258, sr[258] = 28;
-  for (var or = ir(er, 0)[1], ar = new Xi(32768), lr = 0; lr < 32768; ++lr) {
-    var ur = (43690 & lr) >>> 1 | (21845 & lr) << 1;
-    ur = (61680 & (ur = (52428 & ur) >>> 2 | (13107 & ur) << 2)) >>> 4 | (3855 & ur) << 4, ar[lr] = ((65280 & ur) >>> 8 | (255 & ur) << 8) >>> 1;
-  }
-  var cr = function(e2, t2, i2) {
-    for (var r2 = e2.length, n2 = 0, s2 = new Xi(t2); n2 < r2; ++n2) ++s2[e2[n2] - 1];
-    var o2, a2 = new Xi(t2);
-    for (n2 = 0; n2 < t2; ++n2) a2[n2] = a2[n2 - 1] + s2[n2 - 1] << 1;
-    for (o2 = new Xi(r2), n2 = 0; n2 < r2; ++n2) o2[n2] = ar[a2[e2[n2] - 1]++] >>> 15 - e2[n2];
-    return o2;
-  }, dr = new Ki(288);
-  for (lr = 0; lr < 144; ++lr) dr[lr] = 8;
-  for (lr = 144; lr < 256; ++lr) dr[lr] = 9;
-  for (lr = 256; lr < 280; ++lr) dr[lr] = 7;
-  for (lr = 280; lr < 288; ++lr) dr[lr] = 8;
-  var hr = new Ki(32);
-  for (lr = 0; lr < 32; ++lr) hr[lr] = 5;
-  var pr = cr(dr, 9), _r = cr(hr, 5), vr = function(e2) {
-    return (e2 / 8 >> 0) + (7 & e2 && 1);
-  }, gr = function(e2, t2, i2) {
-    (null == i2 || i2 > e2.length) && (i2 = e2.length);
-    var r2 = new (e2 instanceof Xi ? Xi : e2 instanceof Qi ? Qi : Ki)(i2 - t2);
-    return r2.set(e2.subarray(t2, i2)), r2;
-  }, fr = function(e2, t2, i2) {
-    i2 <<= 7 & t2;
-    var r2 = t2 / 8 >> 0;
-    e2[r2] |= i2, e2[r2 + 1] |= i2 >>> 8;
-  }, mr = function(e2, t2, i2) {
-    i2 <<= 7 & t2;
-    var r2 = t2 / 8 >> 0;
-    e2[r2] |= i2, e2[r2 + 1] |= i2 >>> 8, e2[r2 + 2] |= i2 >>> 16;
-  }, yr = function(e2, t2) {
-    for (var i2 = [], r2 = 0; r2 < e2.length; ++r2) e2[r2] && i2.push({ s: r2, f: e2[r2] });
-    var n2 = i2.length, s2 = i2.slice();
-    if (!n2) return [new Ki(0), 0];
-    if (1 == n2) {
-      var o2 = new Ki(i2[0].s + 1);
-      return o2[i2[0].s] = 1, [o2, 1];
-    }
-    i2.sort(function(e3, t3) {
-      return e3.f - t3.f;
-    }), i2.push({ s: -1, f: 25001 });
-    var a2 = i2[0], l2 = i2[1], u2 = 0, c2 = 1, d2 = 2;
-    for (i2[0] = { s: -1, f: a2.f + l2.f, l: a2, r: l2 }; c2 != n2 - 1; ) a2 = i2[i2[u2].f < i2[d2].f ? u2++ : d2++], l2 = i2[u2 != c2 && i2[u2].f < i2[d2].f ? u2++ : d2++], i2[c2++] = { s: -1, f: a2.f + l2.f, l: a2, r: l2 };
-    var h2 = s2[0].s;
-    for (r2 = 1; r2 < n2; ++r2) s2[r2].s > h2 && (h2 = s2[r2].s);
-    var p2 = new Xi(h2 + 1), _2 = br(i2[c2 - 1], p2, 0);
-    if (_2 > t2) {
-      r2 = 0;
-      var v2 = 0, g3 = _2 - t2, f2 = 1 << g3;
-      for (s2.sort(function(e3, t3) {
-        return p2[t3.s] - p2[e3.s] || e3.f - t3.f;
-      }); r2 < n2; ++r2) {
-        var m2 = s2[r2].s;
-        if (!(p2[m2] > t2)) break;
-        v2 += f2 - (1 << _2 - p2[m2]), p2[m2] = t2;
-      }
-      for (v2 >>>= g3; v2 > 0; ) {
-        var y2 = s2[r2].s;
-        p2[y2] < t2 ? v2 -= 1 << t2 - p2[y2]++ - 1 : ++r2;
-      }
-      for (; r2 >= 0 && v2; --r2) {
-        var b2 = s2[r2].s;
-        p2[b2] == t2 && (--p2[b2], ++v2);
-      }
-      _2 = t2;
-    }
-    return [new Ki(p2), _2];
-  }, br = function(e2, t2, i2) {
-    return -1 == e2.s ? Math.max(br(e2.l, t2, i2 + 1), br(e2.r, t2, i2 + 1)) : t2[e2.s] = i2;
-  }, wr = function(e2) {
-    for (var t2 = e2.length; t2 && !e2[--t2]; ) ;
-    for (var i2 = new Xi(++t2), r2 = 0, n2 = e2[0], s2 = 1, o2 = function(e3) {
-      i2[r2++] = e3;
-    }, a2 = 1; a2 <= t2; ++a2) if (e2[a2] == n2 && a2 != t2) ++s2;
-    else {
-      if (!n2 && s2 > 2) {
-        for (; s2 > 138; s2 -= 138) o2(32754);
-        s2 > 2 && (o2(s2 > 10 ? s2 - 11 << 5 | 28690 : s2 - 3 << 5 | 12305), s2 = 0);
-      } else if (s2 > 3) {
-        for (o2(n2), --s2; s2 > 6; s2 -= 6) o2(8304);
-        s2 > 2 && (o2(s2 - 3 << 5 | 8208), s2 = 0);
-      }
-      for (; s2--; ) o2(n2);
-      s2 = 1, n2 = e2[a2];
-    }
-    return [i2.subarray(0, r2), t2];
-  }, Sr = function(e2, t2) {
-    for (var i2 = 0, r2 = 0; r2 < t2.length; ++r2) i2 += e2[r2] * t2[r2];
-    return i2;
-  }, kr = function(e2, t2, i2) {
-    var r2 = i2.length, n2 = vr(t2 + 2);
-    e2[n2] = 255 & r2, e2[n2 + 1] = r2 >>> 8, e2[n2 + 2] = 255 ^ e2[n2], e2[n2 + 3] = 255 ^ e2[n2 + 1];
-    for (var s2 = 0; s2 < r2; ++s2) e2[n2 + s2 + 4] = i2[s2];
-    return 8 * (n2 + 4 + r2);
-  }, Er = function(e2, t2, i2, r2, n2, s2, o2, a2, l2, u2, c2) {
-    fr(t2, c2++, i2), ++n2[256];
-    for (var d2 = yr(n2, 15), h2 = d2[0], p2 = d2[1], _2 = yr(s2, 15), v2 = _2[0], g3 = _2[1], f2 = wr(h2), m2 = f2[0], y2 = f2[1], b2 = wr(v2), w2 = b2[0], S2 = b2[1], k2 = new Xi(19), E2 = 0; E2 < m2.length; ++E2) k2[31 & m2[E2]]++;
-    for (E2 = 0; E2 < w2.length; ++E2) k2[31 & w2[E2]]++;
-    for (var x2 = yr(k2, 7), I2 = x2[0], C2 = x2[1], P2 = 19; P2 > 4 && !I2[tr[P2 - 1]]; --P2) ;
-    var F2, T2, R2, $2, O2 = u2 + 5 << 3, M2 = Sr(n2, dr) + Sr(s2, hr) + o2, A2 = Sr(n2, h2) + Sr(s2, v2) + o2 + 14 + 3 * P2 + Sr(k2, I2) + (2 * k2[16] + 3 * k2[17] + 7 * k2[18]);
-    if (O2 <= M2 && O2 <= A2) return kr(t2, c2, e2.subarray(l2, l2 + u2));
-    if (fr(t2, c2, 1 + (A2 < M2)), c2 += 2, A2 < M2) {
-      F2 = cr(h2, p2), T2 = h2, R2 = cr(v2, g3), $2 = v2;
-      var L2 = cr(I2, C2);
-      fr(t2, c2, y2 - 257), fr(t2, c2 + 5, S2 - 1), fr(t2, c2 + 10, P2 - 4), c2 += 14;
-      for (E2 = 0; E2 < P2; ++E2) fr(t2, c2 + 3 * E2, I2[tr[E2]]);
-      c2 += 3 * P2;
-      for (var D2 = [m2, w2], q2 = 0; q2 < 2; ++q2) {
-        var N2 = D2[q2];
-        for (E2 = 0; E2 < N2.length; ++E2) {
-          var B2 = 31 & N2[E2];
-          fr(t2, c2, L2[B2]), c2 += I2[B2], B2 > 15 && (fr(t2, c2, N2[E2] >>> 5 & 127), c2 += N2[E2] >>> 12);
-        }
-      }
-    } else F2 = pr, T2 = dr, R2 = _r, $2 = hr;
-    for (E2 = 0; E2 < a2; ++E2) if (r2[E2] > 255) {
-      B2 = r2[E2] >>> 18 & 31;
-      mr(t2, c2, F2[B2 + 257]), c2 += T2[B2 + 257], B2 > 7 && (fr(t2, c2, r2[E2] >>> 23 & 31), c2 += Zi[B2]);
-      var H2 = 31 & r2[E2];
-      mr(t2, c2, R2[H2]), c2 += $2[H2], H2 > 3 && (mr(t2, c2, r2[E2] >>> 5 & 8191), c2 += er[H2]);
-    } else mr(t2, c2, F2[r2[E2]]), c2 += T2[r2[E2]];
-    return mr(t2, c2, F2[256]), c2 + T2[256];
-  }, xr = new Qi([65540, 131080, 131088, 131104, 262176, 1048704, 1048832, 2114560, 2117632]), Ir = function() {
-    for (var e2 = new Qi(256), t2 = 0; t2 < 256; ++t2) {
-      for (var i2 = t2, r2 = 9; --r2; ) i2 = (1 & i2 && 3988292384) ^ i2 >>> 1;
-      e2[t2] = i2;
-    }
-    return e2;
-  }(), Cr = function() {
-    var e2 = 4294967295;
-    return { p: function(t2) {
-      for (var i2 = e2, r2 = 0; r2 < t2.length; ++r2) i2 = Ir[255 & i2 ^ t2[r2]] ^ i2 >>> 8;
-      e2 = i2;
-    }, d: function() {
-      return 4294967295 ^ e2;
-    } };
-  }, Pr = function(e2, t2, i2, r2, n2) {
-    return function(e3, t3, i3, r3, n3, s2) {
-      var o2 = e3.length, a2 = new Ki(r3 + o2 + 5 * (1 + Math.floor(o2 / 7e3)) + n3), l2 = a2.subarray(r3, a2.length - n3), u2 = 0;
-      if (!t3 || o2 < 8) for (var c2 = 0; c2 <= o2; c2 += 65535) {
-        var d2 = c2 + 65535;
-        d2 < o2 ? u2 = kr(l2, u2, e3.subarray(c2, d2)) : (l2[c2] = s2, u2 = kr(l2, u2, e3.subarray(c2, o2)));
-      }
-      else {
-        for (var h2 = xr[t3 - 1], p2 = h2 >>> 13, _2 = 8191 & h2, v2 = (1 << i3) - 1, g3 = new Xi(32768), f2 = new Xi(v2 + 1), m2 = Math.ceil(i3 / 3), y2 = 2 * m2, b2 = function(t4) {
-          return (e3[t4] ^ e3[t4 + 1] << m2 ^ e3[t4 + 2] << y2) & v2;
-        }, w2 = new Qi(25e3), S2 = new Xi(288), k2 = new Xi(32), E2 = 0, x2 = 0, I2 = (c2 = 0, 0), C2 = 0, P2 = 0; c2 < o2; ++c2) {
-          var F2 = b2(c2), T2 = 32767 & c2, R2 = f2[F2];
-          if (g3[T2] = R2, f2[F2] = T2, C2 <= c2) {
-            var $2 = o2 - c2;
-            if ((E2 > 7e3 || I2 > 24576) && $2 > 423) {
-              u2 = Er(e3, l2, 0, w2, S2, k2, x2, I2, P2, c2 - P2, u2), I2 = E2 = x2 = 0, P2 = c2;
-              for (var O2 = 0; O2 < 286; ++O2) S2[O2] = 0;
-              for (O2 = 0; O2 < 30; ++O2) k2[O2] = 0;
-            }
-            var M2 = 2, A2 = 0, L2 = _2, D2 = T2 - R2 & 32767;
-            if ($2 > 2 && F2 == b2(c2 - D2)) for (var q2 = Math.min(p2, $2) - 1, N2 = Math.min(32767, c2), B2 = Math.min(258, $2); D2 <= N2 && --L2 && T2 != R2; ) {
-              if (e3[c2 + M2] == e3[c2 + M2 - D2]) {
-                for (var H2 = 0; H2 < B2 && e3[c2 + H2] == e3[c2 + H2 - D2]; ++H2) ;
-                if (H2 > M2) {
-                  if (M2 = H2, A2 = D2, H2 > q2) break;
-                  var j2 = Math.min(D2, H2 - 2), U2 = 0;
-                  for (O2 = 0; O2 < j2; ++O2) {
-                    var z2 = c2 - D2 + O2 + 32768 & 32767, W2 = z2 - g3[z2] + 32768 & 32767;
-                    W2 > U2 && (U2 = W2, R2 = z2);
-                  }
-                }
-              }
-              D2 += (T2 = R2) - (R2 = g3[T2]) + 32768 & 32767;
-            }
-            if (A2) {
-              w2[I2++] = 268435456 | sr[M2] << 18 | or[A2];
-              var V2 = 31 & sr[M2], G2 = 31 & or[A2];
-              x2 += Zi[V2] + er[G2], ++S2[257 + V2], ++k2[G2], C2 = c2 + M2, ++E2;
-            } else w2[I2++] = e3[c2], ++S2[e3[c2]];
-          }
-        }
-        u2 = Er(e3, l2, s2, w2, S2, k2, x2, I2, P2, c2 - P2, u2);
-      }
-      return gr(a2, 0, r3 + vr(u2) + n3);
-    }(e2, null == t2.level ? 6 : t2.level, null == t2.mem ? Math.ceil(1.5 * Math.max(8, Math.min(13, Math.log(e2.length)))) : 12 + t2.mem, i2, r2, true);
-  }, Fr = function(e2, t2, i2) {
-    for (; i2; ++t2) e2[t2] = i2, i2 >>>= 8;
-  }, Tr = function(e2, t2) {
-    var i2 = t2.filename;
-    if (e2[0] = 31, e2[1] = 139, e2[2] = 8, e2[8] = t2.level < 2 ? 4 : 9 == t2.level ? 2 : 0, e2[9] = 3, 0 != t2.mtime && Fr(e2, 4, Math.floor(new Date(t2.mtime || Date.now()) / 1e3)), i2) {
-      e2[3] = 8;
-      for (var r2 = 0; r2 <= i2.length; ++r2) e2[r2 + 10] = i2.charCodeAt(r2);
-    }
-  }, Rr = function(e2) {
-    return 10 + (e2.filename && e2.filename.length + 1 || 0);
-  };
-  function $r(e2, t2) {
-    void 0 === t2 && (t2 = {});
-    var i2 = Cr(), r2 = e2.length;
-    i2.p(e2);
-    var n2 = Pr(e2, t2, Rr(t2), 8), s2 = n2.length;
-    return Tr(n2, t2), Fr(n2, s2 - 8, i2.d()), Fr(n2, s2 - 4, r2), n2;
-  }
-  function Or(e2, t2) {
-    var i2 = e2.length;
-    if ("undefined" != typeof TextEncoder) return new TextEncoder().encode(e2);
-    for (var r2 = new Ki(e2.length + (e2.length >>> 1)), n2 = 0, s2 = function(e3) {
-      r2[n2++] = e3;
-    }, o2 = 0; o2 < i2; ++o2) {
-      if (n2 + 5 > r2.length) {
-        var a2 = new Ki(n2 + 8 + (i2 - o2 << 1));
-        a2.set(r2), r2 = a2;
-      }
-      var l2 = e2.charCodeAt(o2);
-      l2 < 128 || t2 ? s2(l2) : l2 < 2048 ? (s2(192 | l2 >>> 6), s2(128 | 63 & l2)) : l2 > 55295 && l2 < 57344 ? (s2(240 | (l2 = 65536 + (1047552 & l2) | 1023 & e2.charCodeAt(++o2)) >>> 18), s2(128 | l2 >>> 12 & 63), s2(128 | l2 >>> 6 & 63), s2(128 | 63 & l2)) : (s2(224 | l2 >>> 12), s2(128 | l2 >>> 6 & 63), s2(128 | 63 & l2));
-    }
-    return gr(r2, 0, n2);
-  }
-  function Mr(e2, t2) {
-    return function(e3) {
-      for (var t3 = 0, i2 = 0; i2 < e3.length; i2++) t3 = (t3 << 5) - t3 + e3.charCodeAt(i2), t3 |= 0;
-      return Math.abs(t3);
-    }(e2) % 100 < Ji(100 * t2, 0, 100);
-  }
-  var Ar = "[SessionRecording]", Lr = B(Ar);
-  function Dr() {
-    var e2, t2;
-    return null == p || null === (e2 = p.__PosthogExtensions__) || void 0 === e2 || null === (t2 = e2.rrweb) || void 0 === t2 ? void 0 : t2.record;
-  }
-  var qr = 3e5, Nr = [qi.MouseMove, qi.MouseInteraction, qi.Scroll, qi.ViewportResize, qi.Input, qi.TouchMove, qi.MediaInteraction, qi.Drag], Br = (e2) => ({ rrwebMethod: e2, enqueuedAt: Date.now(), attempt: 1 });
-  function Hr(e2) {
-    return function(e3, t2) {
-      for (var i2 = "", r2 = 0; r2 < e3.length; ) {
-        var n2 = e3[r2++];
-        i2 += String.fromCharCode(n2);
-      }
-      return i2;
-    }($r(Or(JSON.stringify(e2))));
-  }
-  function jr(e2) {
-    return e2.type === Di.Custom && "sessionIdle" === e2.data.tag;
-  }
-  function Ur(e2, t2) {
-    return t2.some((t3) => "regex" === t3.matching && new RegExp(t3.url).test(e2));
-  }
-  class zr {
-    get sessionIdleThresholdMilliseconds() {
-      return this.instance.config.session_recording.session_idle_threshold_ms || 3e5;
-    }
-    get started() {
-      return this._captureStarted;
-    }
-    get sessionManager() {
-      if (!this.instance.sessionManager) throw new Error(Ar + " must be started with a valid sessionManager.");
-      return this.instance.sessionManager;
-    }
-    get fullSnapshotIntervalMillis() {
-      var e2, t2;
-      return "trigger_pending" === this.triggerStatus ? 6e4 : null !== (e2 = null === (t2 = this.instance.config.session_recording) || void 0 === t2 ? void 0 : t2.full_snapshot_interval_millis) && void 0 !== e2 ? e2 : qr;
-    }
-    get isSampled() {
-      var e2 = this.instance.get_property(xe);
-      return A(e2) ? e2 : null;
-    }
-    get sessionDuration() {
-      var e2, t2, i2 = null === (e2 = this.buffer) || void 0 === e2 ? void 0 : e2.data[(null === (t2 = this.buffer) || void 0 === t2 ? void 0 : t2.data.length) - 1], { sessionStartTimestamp: r2 } = this.sessionManager.checkAndGetSessionAndWindowId(true);
-      return i2 ? i2.timestamp - r2 : null;
-    }
-    get isRecordingEnabled() {
-      var e2 = !!this.instance.get_property(ge), i2 = !this.instance.config.disable_session_recording;
-      return t$1 && e2 && i2;
-    }
-    get isConsoleLogCaptureEnabled() {
-      var e2 = !!this.instance.get_property(fe), t2 = this.instance.config.enable_recording_console_log;
-      return null != t2 ? t2 : e2;
-    }
-    get canvasRecording() {
-      var e2, t2, i2, r2, n2, s2, o2 = this.instance.config.session_recording.captureCanvas, a2 = this.instance.get_property(be), l2 = null !== (e2 = null !== (t2 = null == o2 ? void 0 : o2.recordCanvas) && void 0 !== t2 ? t2 : null == a2 ? void 0 : a2.enabled) && void 0 !== e2 && e2, u2 = null !== (i2 = null !== (r2 = null == o2 ? void 0 : o2.canvasFps) && void 0 !== r2 ? r2 : null == a2 ? void 0 : a2.fps) && void 0 !== i2 ? i2 : 4, c2 = null !== (n2 = null !== (s2 = null == o2 ? void 0 : o2.canvasQuality) && void 0 !== s2 ? s2 : null == a2 ? void 0 : a2.quality) && void 0 !== n2 ? n2 : 0.4;
-      if ("string" == typeof c2) {
-        var d2 = parseFloat(c2);
-        c2 = isNaN(d2) ? 0.4 : d2;
-      }
-      return { enabled: l2, fps: Ji(u2, 0, 12, "canvas recording fps", 4), quality: Ji(c2, 0, 1, "canvas recording quality", 0.4) };
-    }
-    get networkPayloadCapture() {
-      var e2, t2, i2 = this.instance.get_property(me), r2 = { recordHeaders: null === (e2 = this.instance.config.session_recording) || void 0 === e2 ? void 0 : e2.recordHeaders, recordBody: null === (t2 = this.instance.config.session_recording) || void 0 === t2 ? void 0 : t2.recordBody }, n2 = (null == r2 ? void 0 : r2.recordHeaders) || (null == i2 ? void 0 : i2.recordHeaders), s2 = (null == r2 ? void 0 : r2.recordBody) || (null == i2 ? void 0 : i2.recordBody), o2 = C(this.instance.config.capture_performance) ? this.instance.config.capture_performance.network_timing : this.instance.config.capture_performance, a2 = !!(A(o2) ? o2 : null == i2 ? void 0 : i2.capturePerformance);
-      return n2 || s2 || a2 ? { recordHeaders: n2, recordBody: s2, recordPerformance: a2 } : void 0;
-    }
-    get masking() {
-      var e2, t2, i2, r2, n2, s2, o2 = this.instance.get_property(ye), a2 = { maskAllInputs: null === (e2 = this.instance.config.session_recording) || void 0 === e2 ? void 0 : e2.maskAllInputs, maskTextSelector: null === (t2 = this.instance.config.session_recording) || void 0 === t2 ? void 0 : t2.maskTextSelector, blockSelector: null === (i2 = this.instance.config.session_recording) || void 0 === i2 ? void 0 : i2.blockSelector }, l2 = null !== (r2 = null == a2 ? void 0 : a2.maskAllInputs) && void 0 !== r2 ? r2 : null == o2 ? void 0 : o2.maskAllInputs, u2 = null !== (n2 = null == a2 ? void 0 : a2.maskTextSelector) && void 0 !== n2 ? n2 : null == o2 ? void 0 : o2.maskTextSelector, c2 = null !== (s2 = null == a2 ? void 0 : a2.blockSelector) && void 0 !== s2 ? s2 : null == o2 ? void 0 : o2.blockSelector;
-      return F(l2) && F(u2) && F(c2) ? void 0 : { maskAllInputs: null == l2 || l2, maskTextSelector: u2, blockSelector: c2 };
-    }
-    get sampleRate() {
-      var e2 = this.instance.get_property(we);
-      return M(e2) ? e2 : null;
-    }
-    get minimumDuration() {
-      var e2 = this.instance.get_property(Se);
-      return M(e2) ? e2 : null;
-    }
-    get status() {
-      return this.receivedDecide ? this.isRecordingEnabled ? false === this.isSampled ? "disabled" : this._urlBlocked ? "paused" : O(this._linkedFlag) || this._linkedFlagSeen ? "trigger_pending" === this.triggerStatus ? "buffering" : A(this.isSampled) ? this.isSampled ? "sampled" : "disabled" : "active" : "buffering" : "disabled" : "buffering";
-    }
-    get urlTriggerStatus() {
-      var e2;
-      return 0 === this._urlTriggers.length ? "trigger_disabled" : (null === (e2 = this.instance) || void 0 === e2 ? void 0 : e2.get_property(Ie)) === this.sessionId ? "trigger_activated" : "trigger_pending";
-    }
-    get eventTriggerStatus() {
-      var e2;
-      return 0 === this._eventTriggers.length ? "trigger_disabled" : (null === (e2 = this.instance) || void 0 === e2 ? void 0 : e2.get_property(Ce)) === this.sessionId ? "trigger_activated" : "trigger_pending";
-    }
-    get triggerStatus() {
-      var e2 = "trigger_activated" === this.eventTriggerStatus || "trigger_activated" === this.urlTriggerStatus, t2 = "trigger_pending" === this.eventTriggerStatus || "trigger_pending" === this.urlTriggerStatus;
-      return e2 ? "trigger_activated" : t2 ? "trigger_pending" : "trigger_disabled";
-    }
-    constructor(e2) {
-      if (W(this, "queuedRRWebEvents", []), W(this, "isIdle", "unknown"), W(this, "_linkedFlagSeen", false), W(this, "_lastActivityTimestamp", Date.now()), W(this, "_linkedFlag", null), W(this, "_removePageViewCaptureHook", void 0), W(this, "_onSessionIdListener", void 0), W(this, "_persistDecideOnSessionListener", void 0), W(this, "_samplingSessionListener", void 0), W(this, "_urlTriggers", []), W(this, "_urlBlocklist", []), W(this, "_urlBlocked", false), W(this, "_eventTriggers", []), W(this, "_removeEventTriggerCaptureHook", void 0), W(this, "_forceAllowLocalhostNetworkCapture", false), W(this, "_onBeforeUnload", () => {
-        this._flushBuffer();
-      }), W(this, "_onOffline", () => {
-        this._tryAddCustomEvent("browser offline", {});
-      }), W(this, "_onOnline", () => {
-        this._tryAddCustomEvent("browser online", {});
-      }), W(this, "_onVisibilityChange", () => {
-        if (null != a$1 && a$1.visibilityState) {
-          var e3 = "window " + a$1.visibilityState;
-          this._tryAddCustomEvent(e3, {});
-        }
-      }), this.instance = e2, this._captureStarted = false, this._endpoint = "/s/", this.stopRrweb = void 0, this.receivedDecide = false, !this.instance.sessionManager) throw Lr.error("started without valid sessionManager"), new Error(Ar + " started without valid sessionManager. This is a bug.");
-      if (this.instance.config.__preview_experimental_cookieless_mode) throw new Error(Ar + " cannot be used with __preview_experimental_cookieless_mode.");
-      var { sessionId: t2, windowId: i2 } = this.sessionManager.checkAndGetSessionAndWindowId();
-      this.sessionId = t2, this.windowId = i2, this.buffer = this.clearBuffer(), this.sessionIdleThresholdMilliseconds >= this.sessionManager.sessionTimeoutMs && Lr.warn("session_idle_threshold_ms (".concat(this.sessionIdleThresholdMilliseconds, ") is greater than the session timeout (").concat(this.sessionManager.sessionTimeoutMs, "). Session will never be detected as idle"));
-    }
-    startIfEnabledOrStop(e2) {
-      this.isRecordingEnabled ? (this._startCapture(e2), oe(t$1, "beforeunload", this._onBeforeUnload), oe(t$1, "offline", this._onOffline), oe(t$1, "online", this._onOnline), oe(t$1, "visibilitychange", this._onVisibilityChange), this._setupSampling(), this._addEventTriggerListener(), O(this._removePageViewCaptureHook) && (this._removePageViewCaptureHook = this.instance.on("eventCaptured", (e3) => {
-        try {
-          if ("$pageview" === e3.event) {
-            var t2 = null != e3 && e3.properties.$current_url ? this._maskUrl(null == e3 ? void 0 : e3.properties.$current_url) : "";
-            if (!t2) return;
-            this._tryAddCustomEvent("$pageview", { href: t2 });
-          }
-        } catch (e4) {
-          Lr.error("Could not add $pageview to rrweb session", e4);
-        }
-      })), this._onSessionIdListener || (this._onSessionIdListener = this.sessionManager.onSessionId((e3, t2, i2) => {
-        var r2, n2, s2, o2;
-        i2 && (this._tryAddCustomEvent("$session_id_change", { sessionId: e3, windowId: t2, changeReason: i2 }), null === (r2 = this.instance) || void 0 === r2 || null === (n2 = r2.persistence) || void 0 === n2 || n2.unregister(Ce), null === (s2 = this.instance) || void 0 === s2 || null === (o2 = s2.persistence) || void 0 === o2 || o2.unregister(Ie));
-      }))) : this.stopRecording();
-    }
-    stopRecording() {
-      var e2, i2, r2, n2;
-      this._captureStarted && this.stopRrweb && (this.stopRrweb(), this.stopRrweb = void 0, this._captureStarted = false, null == t$1 || t$1.removeEventListener("beforeunload", this._onBeforeUnload), null == t$1 || t$1.removeEventListener("offline", this._onOffline), null == t$1 || t$1.removeEventListener("online", this._onOnline), null == t$1 || t$1.removeEventListener("visibilitychange", this._onVisibilityChange), this.clearBuffer(), clearInterval(this._fullSnapshotTimer), null === (e2 = this._removePageViewCaptureHook) || void 0 === e2 || e2.call(this), this._removePageViewCaptureHook = void 0, null === (i2 = this._removeEventTriggerCaptureHook) || void 0 === i2 || i2.call(this), this._removeEventTriggerCaptureHook = void 0, null === (r2 = this._onSessionIdListener) || void 0 === r2 || r2.call(this), this._onSessionIdListener = void 0, null === (n2 = this._samplingSessionListener) || void 0 === n2 || n2.call(this), this._samplingSessionListener = void 0, Lr.info("stopped"));
-    }
-    makeSamplingDecision(e2) {
-      var t2, i2 = this.sessionId !== e2, r2 = this.sampleRate;
-      if (M(r2)) {
-        var n2 = this.isSampled, s2 = i2 || !A(n2), o2 = s2 ? Mr(e2, r2) : n2;
-        s2 && (o2 ? this._reportStarted("sampled") : Lr.warn("Sample rate (".concat(r2, ") has determined that this sessionId (").concat(e2, ") will not be sent to the server.")), this._tryAddCustomEvent("samplingDecisionMade", { sampleRate: r2, isSampled: o2 })), null === (t2 = this.instance.persistence) || void 0 === t2 || t2.register({ [xe]: o2 });
-      } else {
-        var a2;
-        null === (a2 = this.instance.persistence) || void 0 === a2 || a2.register({ [xe]: null });
-      }
-    }
-    onRemoteConfig(e2) {
-      var t2, i2, r2, n2, s2, o2;
-      (this._tryAddCustomEvent("$remote_config_received", e2), this._persistRemoteConfig(e2), this._linkedFlag = (null === (t2 = e2.sessionRecording) || void 0 === t2 ? void 0 : t2.linkedFlag) || null, null !== (i2 = e2.sessionRecording) && void 0 !== i2 && i2.endpoint) && (this._endpoint = null === (o2 = e2.sessionRecording) || void 0 === o2 ? void 0 : o2.endpoint);
-      if (this._setupSampling(), !O(this._linkedFlag) && !this._linkedFlagSeen) {
-        var a2 = T(this._linkedFlag) ? this._linkedFlag : this._linkedFlag.flag, l2 = T(this._linkedFlag) ? null : this._linkedFlag.variant;
-        this.instance.onFeatureFlags((e3, t3) => {
-          var i3 = C(t3) && a2 in t3, r3 = l2 ? t3[a2] === l2 : i3;
-          r3 && this._reportStarted("linked_flag_matched", { linkedFlag: a2, linkedVariant: l2 }), this._linkedFlagSeen = r3;
-        });
-      }
-      null !== (r2 = e2.sessionRecording) && void 0 !== r2 && r2.urlTriggers && (this._urlTriggers = e2.sessionRecording.urlTriggers), null !== (n2 = e2.sessionRecording) && void 0 !== n2 && n2.urlBlocklist && (this._urlBlocklist = e2.sessionRecording.urlBlocklist), null !== (s2 = e2.sessionRecording) && void 0 !== s2 && s2.eventTriggers && (this._eventTriggers = e2.sessionRecording.eventTriggers), this.receivedDecide = true, this.startIfEnabledOrStop();
-    }
-    _setupSampling() {
-      M(this.sampleRate) && O(this._samplingSessionListener) && (this._samplingSessionListener = this.sessionManager.onSessionId((e2) => {
-        this.makeSamplingDecision(e2);
-      }));
-    }
-    _persistRemoteConfig(e2) {
-      if (this.instance.persistence) {
-        var t2, i2 = this.instance.persistence, r2 = () => {
-          var t3, r3, n2, s2, o2, a2, l2, u2, c2, d2 = null === (t3 = e2.sessionRecording) || void 0 === t3 ? void 0 : t3.sampleRate, h2 = O(d2) ? null : parseFloat(d2), p2 = null === (r3 = e2.sessionRecording) || void 0 === r3 ? void 0 : r3.minimumDurationMilliseconds;
-          i2.register({ [ge]: !!e2.sessionRecording, [fe]: null === (n2 = e2.sessionRecording) || void 0 === n2 ? void 0 : n2.consoleLogRecordingEnabled, [me]: z({ capturePerformance: e2.capturePerformance }, null === (s2 = e2.sessionRecording) || void 0 === s2 ? void 0 : s2.networkPayloadCapture), [ye]: null === (o2 = e2.sessionRecording) || void 0 === o2 ? void 0 : o2.masking, [be]: { enabled: null === (a2 = e2.sessionRecording) || void 0 === a2 ? void 0 : a2.recordCanvas, fps: null === (l2 = e2.sessionRecording) || void 0 === l2 ? void 0 : l2.canvasFps, quality: null === (u2 = e2.sessionRecording) || void 0 === u2 ? void 0 : u2.canvasQuality }, [we]: h2, [Se]: F(p2) ? null : p2, [ke]: null === (c2 = e2.sessionRecording) || void 0 === c2 ? void 0 : c2.scriptConfig });
-        };
-        r2(), null === (t2 = this._persistDecideOnSessionListener) || void 0 === t2 || t2.call(this), this._persistDecideOnSessionListener = this.sessionManager.onSessionId(r2);
-      }
-    }
-    log(e2) {
-      var t2, i2 = arguments.length > 1 && void 0 !== arguments[1] ? arguments[1] : "log";
-      null === (t2 = this.instance.sessionRecording) || void 0 === t2 || t2.onRRwebEmit({ type: 6, data: { plugin: "rrweb/console@1", payload: { level: i2, trace: [], payload: [JSON.stringify(e2)] } }, timestamp: Date.now() });
-    }
-    _startCapture(e2) {
-      if (!F(Object.assign) && !F(Array.from) && !(this._captureStarted || this.instance.config.disable_session_recording || this.instance.consent.isOptedOut())) {
-        var t2, i2;
-        if (this._captureStarted = true, this.sessionManager.checkAndGetSessionAndWindowId(), Dr()) this._onScriptLoaded();
-        else null === (t2 = p.__PosthogExtensions__) || void 0 === t2 || null === (i2 = t2.loadExternalDependency) || void 0 === i2 || i2.call(t2, this.instance, this.scriptName, (e3) => {
-          if (e3) return Lr.error("could not load recorder", e3);
-          this._onScriptLoaded();
-        });
-        Lr.info("starting"), "active" === this.status && this._reportStarted(e2 || "recording_initialized");
-      }
-    }
-    get scriptName() {
-      var e2, t2, i2;
-      return (null === (e2 = this.instance) || void 0 === e2 || null === (t2 = e2.persistence) || void 0 === t2 || null === (i2 = t2.get_property(ke)) || void 0 === i2 ? void 0 : i2.script) || "recorder";
-    }
-    isInteractiveEvent(e2) {
-      var t2;
-      return 3 === e2.type && -1 !== Nr.indexOf(null === (t2 = e2.data) || void 0 === t2 ? void 0 : t2.source);
-    }
-    _updateWindowAndSessionIds(e2) {
-      var t2 = this.isInteractiveEvent(e2);
-      t2 || this.isIdle || e2.timestamp - this._lastActivityTimestamp > this.sessionIdleThresholdMilliseconds && (this.isIdle = true, clearInterval(this._fullSnapshotTimer), this._tryAddCustomEvent("sessionIdle", { eventTimestamp: e2.timestamp, lastActivityTimestamp: this._lastActivityTimestamp, threshold: this.sessionIdleThresholdMilliseconds, bufferLength: this.buffer.data.length, bufferSize: this.buffer.size }), this._flushBuffer());
-      var i2 = false;
-      if (t2 && (this._lastActivityTimestamp = e2.timestamp, this.isIdle)) {
-        var r2 = "unknown" === this.isIdle;
-        this.isIdle = false, r2 || (this._tryAddCustomEvent("sessionNoLongerIdle", { reason: "user activity", type: e2.type }), i2 = true);
-      }
-      if (!this.isIdle) {
-        var { windowId: n2, sessionId: s2 } = this.sessionManager.checkAndGetSessionAndWindowId(!t2, e2.timestamp), o2 = this.sessionId !== s2, a2 = this.windowId !== n2;
-        this.windowId = n2, this.sessionId = s2, o2 || a2 ? (this.stopRecording(), this.startIfEnabledOrStop("session_id_changed")) : i2 && this._scheduleFullSnapshot();
-      }
-    }
-    _tryRRWebMethod(e2) {
-      try {
-        return e2.rrwebMethod(), true;
-      } catch (t2) {
-        return this.queuedRRWebEvents.length < 10 ? this.queuedRRWebEvents.push({ enqueuedAt: e2.enqueuedAt || Date.now(), attempt: e2.attempt++, rrwebMethod: e2.rrwebMethod }) : Lr.warn("could not emit queued rrweb event.", t2, e2), false;
-      }
-    }
-    _tryAddCustomEvent(e2, t2) {
-      return this._tryRRWebMethod(Br(() => Dr().addCustomEvent(e2, t2)));
-    }
-    _tryTakeFullSnapshot() {
-      return this._tryRRWebMethod(Br(() => Dr().takeFullSnapshot()));
-    }
-    _onScriptLoaded() {
-      var e2, t2, i2, r2, n2 = { blockClass: "ph-no-capture", blockSelector: void 0, ignoreClass: "ph-ignore-input", maskTextClass: "ph-mask", maskTextSelector: void 0, maskTextFn: void 0, maskAllInputs: true, maskInputOptions: { password: true }, maskInputFn: void 0, slimDOMOptions: {}, collectFonts: false, inlineStylesheet: true, recordCrossOriginIframes: false }, s2 = this.instance.config.session_recording;
-      for (var [o2, a2] of Object.entries(s2 || {})) o2 in n2 && ("maskInputOptions" === o2 ? n2.maskInputOptions = z({ password: true }, a2) : n2[o2] = a2);
-      (this.canvasRecording && this.canvasRecording.enabled && (n2.recordCanvas = true, n2.sampling = { canvas: this.canvasRecording.fps }, n2.dataURLOptions = { type: "image/webp", quality: this.canvasRecording.quality }), this.masking) && (n2.maskAllInputs = null === (t2 = this.masking.maskAllInputs) || void 0 === t2 || t2, n2.maskTextSelector = null !== (i2 = this.masking.maskTextSelector) && void 0 !== i2 ? i2 : void 0, n2.blockSelector = null !== (r2 = this.masking.blockSelector) && void 0 !== r2 ? r2 : void 0);
-      var l2 = Dr();
-      if (l2) {
-        this.mutationRateLimiter = null !== (e2 = this.mutationRateLimiter) && void 0 !== e2 ? e2 : new Yi(l2, { refillRate: this.instance.config.session_recording.__mutationRateLimiterRefillRate, bucketSize: this.instance.config.session_recording.__mutationRateLimiterBucketSize, onBlockedNode: (e3, t3) => {
-          var i3 = "Too many mutations on node '".concat(e3, "'. Rate limiting. This could be due to SVG animations or something similar");
-          Lr.info(i3, { node: t3 }), this.log(Ar + " " + i3, "warn");
-        } });
-        var u2 = this._gatherRRWebPlugins();
-        this.stopRrweb = l2(z({ emit: (e3) => {
-          this.onRRwebEmit(e3);
-        }, plugins: u2 }, n2)), this._lastActivityTimestamp = Date.now(), this.isIdle = A(this.isIdle) ? this.isIdle : "unknown", this._tryAddCustomEvent("$session_options", { sessionRecordingOptions: n2, activePlugins: u2.map((e3) => null == e3 ? void 0 : e3.name) }), this._tryAddCustomEvent("$posthog_config", { config: this.instance.config });
-      } else Lr.error("onScriptLoaded was called but rrwebRecord is not available. This indicates something has gone wrong.");
-    }
-    _scheduleFullSnapshot() {
-      if (this._fullSnapshotTimer && clearInterval(this._fullSnapshotTimer), true !== this.isIdle) {
-        var e2 = this.fullSnapshotIntervalMillis;
-        e2 && (this._fullSnapshotTimer = setInterval(() => {
-          this._tryTakeFullSnapshot();
-        }, e2));
-      }
-    }
-    _gatherRRWebPlugins() {
-      var e2, t2, i2, r2, n2 = [], s2 = null === (e2 = p.__PosthogExtensions__) || void 0 === e2 || null === (t2 = e2.rrwebPlugins) || void 0 === t2 ? void 0 : t2.getRecordConsolePlugin;
-      s2 && this.isConsoleLogCaptureEnabled && n2.push(s2());
-      var o2 = null === (i2 = p.__PosthogExtensions__) || void 0 === i2 || null === (r2 = i2.rrwebPlugins) || void 0 === r2 ? void 0 : r2.getRecordNetworkPlugin;
-      this.networkPayloadCapture && I(o2) && (!wt.includes(location.hostname) || this._forceAllowLocalhostNetworkCapture ? n2.push(o2(Gi(this.instance.config, this.networkPayloadCapture))) : Lr.info("NetworkCapture not started because we are on localhost."));
-      return n2;
-    }
-    onRRwebEmit(e2) {
-      var t2;
-      if (this._processQueuedEvents(), e2 && C(e2)) {
-        if (e2.type === Di.Meta) {
-          var i2 = this._maskUrl(e2.data.href);
-          if (this._lastHref = i2, !i2) return;
-          e2.data.href = i2;
-        } else this._pageViewFallBack();
-        if (this._checkUrlTriggerConditions(), !this._urlBlocked || function(e3) {
-          return e3.type === Di.Custom && "recording paused" === e3.data.tag;
-        }(e2)) {
-          e2.type === Di.FullSnapshot && this._scheduleFullSnapshot(), e2.type === Di.FullSnapshot && "trigger_pending" === this.triggerStatus && this.clearBuffer();
-          var r2 = this.mutationRateLimiter ? this.mutationRateLimiter.throttleMutations(e2) : e2;
-          if (r2) {
-            var n2 = function(e3) {
-              var t3 = e3;
-              if (t3 && C(t3) && 6 === t3.type && C(t3.data) && "rrweb/console@1" === t3.data.plugin) {
-                t3.data.payload.payload.length > 10 && (t3.data.payload.payload = t3.data.payload.payload.slice(0, 10), t3.data.payload.payload.push("...[truncated]"));
-                for (var i3 = [], r3 = 0; r3 < t3.data.payload.payload.length; r3++) t3.data.payload.payload[r3] && t3.data.payload.payload[r3].length > 2e3 ? i3.push(t3.data.payload.payload[r3].slice(0, 2e3) + "...[truncated]") : i3.push(t3.data.payload.payload[r3]);
-                return t3.data.payload.payload = i3, e3;
-              }
-              return e3;
-            }(r2);
-            if (this._updateWindowAndSessionIds(n2), true !== this.isIdle || jr(n2)) {
-              if (jr(n2)) {
-                var s2 = n2.data.payload;
-                if (s2) {
-                  var o2 = s2.lastActivityTimestamp, a2 = s2.threshold;
-                  n2.timestamp = o2 + a2;
-                }
-              }
-              var l2 = null === (t2 = this.instance.config.session_recording.compress_events) || void 0 === t2 || t2 ? function(e3) {
-                if (Ai(e3) < 1024) return e3;
-                try {
-                  if (e3.type === Di.FullSnapshot) return z(z({}, e3), {}, { data: Hr(e3.data), cv: "2024-10" });
-                  if (e3.type === Di.IncrementalSnapshot && e3.data.source === qi.Mutation) return z(z({}, e3), {}, { cv: "2024-10", data: z(z({}, e3.data), {}, { texts: Hr(e3.data.texts), attributes: Hr(e3.data.attributes), removes: Hr(e3.data.removes), adds: Hr(e3.data.adds) }) });
-                  if (e3.type === Di.IncrementalSnapshot && e3.data.source === qi.StyleSheetRule) return z(z({}, e3), {}, { cv: "2024-10", data: z(z({}, e3.data), {}, { adds: e3.data.adds ? Hr(e3.data.adds) : void 0, removes: e3.data.removes ? Hr(e3.data.removes) : void 0 }) });
-                } catch (e4) {
-                  Lr.error("could not compress event - will use uncompressed event", e4);
-                }
-                return e3;
-              }(n2) : n2, u2 = { $snapshot_bytes: Ai(l2), $snapshot_data: l2, $session_id: this.sessionId, $window_id: this.windowId };
-              "disabled" !== this.status ? this._captureSnapshotBuffered(u2) : this.clearBuffer();
-            }
-          }
-        }
-      }
-    }
-    _pageViewFallBack() {
-      if (!this.instance.config.capture_pageview && t$1) {
-        var e2 = this._maskUrl(t$1.location.href);
-        this._lastHref !== e2 && (this._tryAddCustomEvent("$url_changed", { href: e2 }), this._lastHref = e2);
-      }
-    }
-    _processQueuedEvents() {
-      if (this.queuedRRWebEvents.length) {
-        var e2 = [...this.queuedRRWebEvents];
-        this.queuedRRWebEvents = [], e2.forEach((e3) => {
-          Date.now() - e3.enqueuedAt <= 2e3 && this._tryRRWebMethod(e3);
-        });
-      }
-    }
-    _maskUrl(e2) {
-      var t2 = this.instance.config.session_recording;
-      if (t2.maskNetworkRequestFn) {
-        var i2, r2 = { url: e2 };
-        return null === (i2 = r2 = t2.maskNetworkRequestFn(r2)) || void 0 === i2 ? void 0 : i2.url;
-      }
-      return e2;
-    }
-    clearBuffer() {
-      return this.buffer = { size: 0, data: [], sessionId: this.sessionId, windowId: this.windowId }, this.buffer;
-    }
-    _flushBuffer() {
-      this.flushBufferTimer && (clearTimeout(this.flushBufferTimer), this.flushBufferTimer = void 0);
-      var e2 = this.minimumDuration, t2 = this.sessionDuration, i2 = M(t2) && t2 >= 0, r2 = M(e2) && i2 && t2 < e2;
-      if ("buffering" === this.status || "paused" === this.status || "disabled" === this.status || r2) return this.flushBufferTimer = setTimeout(() => {
-        this._flushBuffer();
-      }, 2e3), this.buffer;
-      this.buffer.data.length > 0 && Li(this.buffer).forEach((e3) => {
-        this._captureSnapshot({ $snapshot_bytes: e3.size, $snapshot_data: e3.data, $session_id: e3.sessionId, $window_id: e3.windowId, $lib: "web", $lib_version: _.LIB_VERSION });
-      });
-      return this.clearBuffer();
-    }
-    _captureSnapshotBuffered(e2) {
-      var t2, i2 = 2 + ((null === (t2 = this.buffer) || void 0 === t2 ? void 0 : t2.data.length) || 0);
-      !this.isIdle && (this.buffer.size + e2.$snapshot_bytes + i2 > 943718.4 || this.buffer.sessionId !== this.sessionId) && (this.buffer = this._flushBuffer()), this.buffer.size += e2.$snapshot_bytes, this.buffer.data.push(e2.$snapshot_data), this.flushBufferTimer || this.isIdle || (this.flushBufferTimer = setTimeout(() => {
-        this._flushBuffer();
-      }, 2e3));
-    }
-    _captureSnapshot(e2) {
-      this.instance.capture("$snapshot", e2, { _url: this.instance.requestRouter.endpointFor("api", this._endpoint), _noTruncate: true, _batchKey: "recordings", skip_client_rate_limiting: true });
-    }
-    _checkUrlTriggerConditions() {
-      if (void 0 !== t$1 && t$1.location.href) {
-        var e2 = t$1.location.href, i2 = this._urlBlocked, r2 = Ur(e2, this._urlBlocklist);
-        r2 && !i2 ? this._pauseRecording() : !r2 && i2 && this._resumeRecording(), Ur(e2, this._urlTriggers) && this._activateTrigger("url");
-      }
-    }
-    _activateTrigger(e2) {
-      var t2, i2;
-      "trigger_pending" === this.triggerStatus && (null === (t2 = this.instance) || void 0 === t2 || null === (i2 = t2.persistence) || void 0 === i2 || i2.register({ ["url" === e2 ? Ie : Ce]: this.sessionId }), this._flushBuffer(), this._reportStarted(e2 + "_trigger_matched"));
-    }
-    _pauseRecording() {
-      this._urlBlocked || (this._urlBlocked = true, clearInterval(this._fullSnapshotTimer), Lr.info("recording paused due to URL blocker"), this._tryAddCustomEvent("recording paused", { reason: "url blocker" }));
-    }
-    _resumeRecording() {
-      this._urlBlocked && (this._urlBlocked = false, this._tryTakeFullSnapshot(), this._scheduleFullSnapshot(), this._tryAddCustomEvent("recording resumed", { reason: "left blocked url" }), Lr.info("recording resumed"));
-    }
-    _addEventTriggerListener() {
-      0 !== this._eventTriggers.length && O(this._removeEventTriggerCaptureHook) && (this._removeEventTriggerCaptureHook = this.instance.on("eventCaptured", (e2) => {
-        try {
-          this._eventTriggers.includes(e2.event) && this._activateTrigger("event");
-        } catch (e3) {
-          Lr.error("Could not activate event trigger", e3);
-        }
-      }));
-    }
-    overrideLinkedFlag() {
-      this._linkedFlagSeen = true, this._tryTakeFullSnapshot(), this._reportStarted("linked_flag_overridden");
-    }
-    overrideSampling() {
-      var e2;
-      null === (e2 = this.instance.persistence) || void 0 === e2 || e2.register({ [xe]: true }), this._tryTakeFullSnapshot(), this._reportStarted("sampling_overridden");
-    }
-    overrideTrigger(e2) {
-      this._activateTrigger(e2);
-    }
-    _reportStarted(e2, t2) {
-      this.instance.register_for_session({ $session_recording_start_reason: e2 }), Lr.info(e2.replace("_", " "), t2), m(["recording_initialized", "session_id_changed"], e2) || this._tryAddCustomEvent(e2, t2);
-    }
-  }
-  var Wr = B("[SegmentIntegration]");
-  function Vr(e2, t2) {
-    var i2 = e2.config.segment;
-    if (!i2) return t2();
-    !function(e3, t3) {
-      var i3 = e3.config.segment;
-      if (!i3) return t3();
-      var r2 = (i4) => {
-        var r3 = () => i4.anonymousId() || Nt();
-        e3.config.get_device_id = r3, i4.id() && (e3.register({ distinct_id: i4.id(), $device_id: r3() }), e3.persistence.set_property(Le, "identified")), t3();
-      }, n2 = i3.user();
-      "then" in n2 && I(n2.then) ? n2.then((e4) => r2(e4)) : r2(n2);
-    }(e2, () => {
-      i2.register(((e3) => {
-        Promise && Promise.resolve || Wr.warn("This browser does not have Promise support, and can not use the segment integration");
-        var t3 = (t4, i3) => {
-          var r2;
-          if (!i3) return t4;
-          t4.event.userId || t4.event.anonymousId === e3.get_distinct_id() || (Wr.info("No userId set, resetting PostHog"), e3.reset()), t4.event.userId && t4.event.userId !== e3.get_distinct_id() && (Wr.info("UserId set, identifying with PostHog"), e3.identify(t4.event.userId));
-          var n2 = e3._calculate_event_properties(i3, null !== (r2 = t4.event.properties) && void 0 !== r2 ? r2 : {}, /* @__PURE__ */ new Date());
-          return t4.event.properties = Object.assign({}, n2, t4.event.properties), t4;
-        };
-        return { name: "PostHog JS", type: "enrichment", version: "1.0.0", isLoaded: () => true, load: () => Promise.resolve(), track: (e4) => t3(e4, e4.event.event), page: (e4) => t3(e4, "$pageview"), identify: (e4) => t3(e4, "$identify"), screen: (e4) => t3(e4, "$screen") };
-      })(e2)).then(() => {
-        t2();
-      });
-    });
-  }
-  var Gr = "posthog-js";
-  function Jr(e2) {
-    var { organization: t2, projectId: i2, prefix: r2, severityAllowList: n2 = ["error"] } = arguments.length > 1 && void 0 !== arguments[1] ? arguments[1] : {};
-    return (s2) => {
-      var o2, a2, l2, u2, c2;
-      if (!("*" === n2 || n2.includes(s2.level)) || !e2.__loaded) return s2;
-      s2.tags || (s2.tags = {});
-      var d2 = e2.requestRouter.endpointFor("ui", "/project/".concat(e2.config.token, "/person/").concat(e2.get_distinct_id()));
-      s2.tags["PostHog Person URL"] = d2, e2.sessionRecordingStarted() && (s2.tags["PostHog Recording URL"] = e2.get_session_replay_url({ withTimestamp: true }));
-      var h2 = (null === (o2 = s2.exception) || void 0 === o2 ? void 0 : o2.values) || [], p2 = h2.map((e3) => z(z({}, e3), {}, { stacktrace: e3.stacktrace ? z(z({}, e3.stacktrace), {}, { type: "raw", frames: (e3.stacktrace.frames || []).map((e4) => z(z({}, e4), {}, { platform: "web:javascript" })) }) : void 0 })), _2 = { $exception_message: (null === (a2 = h2[0]) || void 0 === a2 ? void 0 : a2.value) || s2.message, $exception_type: null === (l2 = h2[0]) || void 0 === l2 ? void 0 : l2.type, $exception_personURL: d2, $exception_level: s2.level, $exception_list: p2, $sentry_event_id: s2.event_id, $sentry_exception: s2.exception, $sentry_exception_message: (null === (u2 = h2[0]) || void 0 === u2 ? void 0 : u2.value) || s2.message, $sentry_exception_type: null === (c2 = h2[0]) || void 0 === c2 ? void 0 : c2.type, $sentry_tags: s2.tags };
-      return t2 && i2 && (_2.$sentry_url = (r2 || "https://sentry.io/organizations/") + t2 + "/issues/?project=" + i2 + "&query=" + s2.event_id), e2.exceptions.sendExceptionEvent(_2), s2;
-    };
-  }
-  class Yr {
-    constructor(e2, t2, i2, r2, n2) {
-      this.name = Gr, this.setupOnce = function(s2) {
-        s2(Jr(e2, { organization: t2, projectId: i2, prefix: r2, severityAllowList: n2 }));
-      };
-    }
-  }
-  var Kr, Xr = null != t$1 && t$1.location ? It(t$1.location.hash, "__posthog") || It(location.hash, "state") : null, Qr = "_postHogToolbarParams", Zr = B("[Toolbar]");
-  !function(e2) {
-    e2[e2.UNINITIALIZED = 0] = "UNINITIALIZED", e2[e2.LOADING = 1] = "LOADING", e2[e2.LOADED = 2] = "LOADED";
-  }(Kr || (Kr = {}));
-  class en {
-    constructor(e2) {
-      this.instance = e2;
-    }
-    setToolbarState(e2) {
-      p.ph_toolbar_state = e2;
-    }
-    getToolbarState() {
-      var e2;
-      return null !== (e2 = p.ph_toolbar_state) && void 0 !== e2 ? e2 : Kr.UNINITIALIZED;
-    }
-    maybeLoadToolbar() {
-      var e2, i2, r2 = arguments.length > 0 && void 0 !== arguments[0] ? arguments[0] : void 0, n2 = arguments.length > 1 && void 0 !== arguments[1] ? arguments[1] : void 0, s2 = arguments.length > 2 && void 0 !== arguments[2] ? arguments[2] : void 0;
-      if (!t$1 || !a$1) return false;
-      r2 = null !== (e2 = r2) && void 0 !== e2 ? e2 : t$1.location, s2 = null !== (i2 = s2) && void 0 !== i2 ? i2 : t$1.history;
-      try {
-        if (!n2) {
-          try {
-            t$1.localStorage.setItem("test", "test"), t$1.localStorage.removeItem("test");
-          } catch (e3) {
-            return false;
-          }
-          n2 = null == t$1 ? void 0 : t$1.localStorage;
-        }
-        var o2, l2 = Xr || It(r2.hash, "__posthog") || It(r2.hash, "state"), u2 = l2 ? Z(() => JSON.parse(atob(decodeURIComponent(l2)))) || Z(() => JSON.parse(decodeURIComponent(l2))) : null;
-        return u2 && "ph_authorize" === u2.action ? ((o2 = u2).source = "url", o2 && Object.keys(o2).length > 0 && (u2.desiredHash ? r2.hash = u2.desiredHash : s2 ? s2.replaceState(s2.state, "", r2.pathname + r2.search) : r2.hash = "")) : ((o2 = JSON.parse(n2.getItem(Qr) || "{}")).source = "localstorage", delete o2.userIntent), !(!o2.token || this.instance.config.token !== o2.token) && (this.loadToolbar(o2), true);
-      } catch (e3) {
-        return false;
-      }
-    }
-    _callLoadToolbar(e2) {
-      var t2 = p.ph_load_toolbar || p.ph_load_editor;
-      !O(t2) && I(t2) ? t2(e2, this.instance) : Zr.warn("No toolbar load function found");
-    }
-    loadToolbar(e2) {
-      var i2 = !(null == a$1 || !a$1.getElementById(Ue));
-      if (!t$1 || i2) return false;
-      var r2 = "custom" === this.instance.requestRouter.region && this.instance.config.advanced_disable_toolbar_metrics, n2 = z(z({ token: this.instance.config.token }, e2), {}, { apiURL: this.instance.requestRouter.endpointFor("ui") }, r2 ? { instrument: false } : {});
-      if (t$1.localStorage.setItem(Qr, JSON.stringify(z(z({}, n2), {}, { source: void 0 }))), this.getToolbarState() === Kr.LOADED) this._callLoadToolbar(n2);
-      else if (this.getToolbarState() === Kr.UNINITIALIZED) {
-        var s2, o2;
-        this.setToolbarState(Kr.LOADING), null === (s2 = p.__PosthogExtensions__) || void 0 === s2 || null === (o2 = s2.loadExternalDependency) || void 0 === o2 || o2.call(s2, this.instance, "toolbar", (e3) => {
-          if (e3) return Zr.error("[Toolbar] Failed to load", e3), void this.setToolbarState(Kr.UNINITIALIZED);
-          this.setToolbarState(Kr.LOADED), this._callLoadToolbar(n2);
-        }), oe(t$1, "turbolinks:load", () => {
-          this.setToolbarState(Kr.UNINITIALIZED), this.loadToolbar(n2);
-        });
-      }
-      return true;
-    }
-    _loadEditor(e2) {
-      return this.loadToolbar(e2);
-    }
-    maybeLoadEditor() {
-      var e2 = arguments.length > 0 && void 0 !== arguments[0] ? arguments[0] : void 0, t2 = arguments.length > 1 && void 0 !== arguments[1] ? arguments[1] : void 0, i2 = arguments.length > 2 && void 0 !== arguments[2] ? arguments[2] : void 0;
-      return this.maybeLoadToolbar(e2, t2, i2);
-    }
-  }
-  var tn = B("[TracingHeaders]");
-  class rn {
-    constructor(e2) {
-      W(this, "_restoreXHRPatch", void 0), W(this, "_restoreFetchPatch", void 0), W(this, "_startCapturing", () => {
-        var e3, t2, i2, r2;
-        F(this._restoreXHRPatch) && (null === (e3 = p.__PosthogExtensions__) || void 0 === e3 || null === (t2 = e3.tracingHeadersPatchFns) || void 0 === t2 || t2._patchXHR(this.instance.sessionManager));
-        F(this._restoreFetchPatch) && (null === (i2 = p.__PosthogExtensions__) || void 0 === i2 || null === (r2 = i2.tracingHeadersPatchFns) || void 0 === r2 || r2._patchFetch(this.instance.sessionManager));
-      }), this.instance = e2;
-    }
-    _loadScript(e2) {
-      var t2, i2, r2;
-      null !== (t2 = p.__PosthogExtensions__) && void 0 !== t2 && t2.tracingHeadersPatchFns && e2(), null === (i2 = p.__PosthogExtensions__) || void 0 === i2 || null === (r2 = i2.loadExternalDependency) || void 0 === r2 || r2.call(i2, this.instance, "tracing-headers", (t3) => {
-        if (t3) return tn.error("failed to load script", t3);
-        e2();
-      });
-    }
-    startIfEnabledOrStop() {
-      var e2, t2;
-      this.instance.config.__add_tracing_headers ? this._loadScript(this._startCapturing) : (null === (e2 = this._restoreXHRPatch) || void 0 === e2 || e2.call(this), null === (t2 = this._restoreFetchPatch) || void 0 === t2 || t2.call(this), this._restoreXHRPatch = void 0, this._restoreFetchPatch = void 0);
-    }
-  }
-  var nn = B("[Web Vitals]"), sn = 9e5;
-  class on {
-    constructor(e2) {
-      var t2;
-      W(this, "_enabledServerSide", false), W(this, "_initialized", false), W(this, "buffer", { url: void 0, metrics: [], firstMetricTimestamp: void 0 }), W(this, "_flushToCapture", () => {
-        clearTimeout(this._delayedFlushTimer), 0 !== this.buffer.metrics.length && (this.instance.capture("$web_vitals", this.buffer.metrics.reduce((e3, t3) => z(z({}, e3), {}, { ["$web_vitals_".concat(t3.name, "_event")]: z({}, t3), ["$web_vitals_".concat(t3.name, "_value")]: t3.value }), {})), this.buffer = { url: void 0, metrics: [], firstMetricTimestamp: void 0 });
-      }), W(this, "_addToBuffer", (e3) => {
-        var t3, i2 = null === (t3 = this.instance.sessionManager) || void 0 === t3 ? void 0 : t3.checkAndGetSessionAndWindowId(true);
-        if (F(i2)) nn.error("Could not read session ID. Dropping metrics!");
-        else {
-          this.buffer = this.buffer || { url: void 0, metrics: [], firstMetricTimestamp: void 0 };
-          var r2 = this._currentURL();
-          if (!F(r2)) if (O(null == e3 ? void 0 : e3.name) || O(null == e3 ? void 0 : e3.value)) nn.error("Invalid metric received", e3);
-          else if (this._maxAllowedValue && e3.value >= this._maxAllowedValue) nn.error("Ignoring metric with value >= " + this._maxAllowedValue, e3);
-          else this.buffer.url !== r2 && (this._flushToCapture(), this._delayedFlushTimer = setTimeout(this._flushToCapture, this.flushToCaptureTimeoutMs)), F(this.buffer.url) && (this.buffer.url = r2), this.buffer.firstMetricTimestamp = F(this.buffer.firstMetricTimestamp) ? Date.now() : this.buffer.firstMetricTimestamp, e3.attribution && e3.attribution.interactionTargetElement && (e3.attribution.interactionTargetElement = void 0), this.buffer.metrics.push(z(z({}, e3), {}, { $current_url: r2, $session_id: i2.sessionId, $window_id: i2.windowId, timestamp: Date.now() })), this.buffer.metrics.length === this.allowedMetrics.length && this._flushToCapture();
-        }
-      }), W(this, "_startCapturing", () => {
-        var e3, t3, i2, r2, n2 = p.__PosthogExtensions__;
-        F(n2) || F(n2.postHogWebVitalsCallbacks) || ({ onLCP: e3, onCLS: t3, onFCP: i2, onINP: r2 } = n2.postHogWebVitalsCallbacks), e3 && t3 && i2 && r2 ? (this.allowedMetrics.indexOf("LCP") > -1 && e3(this._addToBuffer.bind(this)), this.allowedMetrics.indexOf("CLS") > -1 && t3(this._addToBuffer.bind(this)), this.allowedMetrics.indexOf("FCP") > -1 && i2(this._addToBuffer.bind(this)), this.allowedMetrics.indexOf("INP") > -1 && r2(this._addToBuffer.bind(this)), this._initialized = true) : nn.error("web vitals callbacks not loaded - not starting");
-      }), this.instance = e2, this._enabledServerSide = !(null === (t2 = this.instance.persistence) || void 0 === t2 || !t2.props[pe]), this.startIfEnabled();
-    }
-    get allowedMetrics() {
-      var e2, t2, i2 = C(this.instance.config.capture_performance) ? null === (e2 = this.instance.config.capture_performance) || void 0 === e2 ? void 0 : e2.web_vitals_allowed_metrics : void 0;
-      return F(i2) ? (null === (t2 = this.instance.persistence) || void 0 === t2 ? void 0 : t2.props[ve]) || ["CLS", "FCP", "INP", "LCP"] : i2;
-    }
-    get flushToCaptureTimeoutMs() {
-      return (C(this.instance.config.capture_performance) ? this.instance.config.capture_performance.web_vitals_delayed_flush_ms : void 0) || 5e3;
-    }
-    get _maxAllowedValue() {
-      var e2 = C(this.instance.config.capture_performance) && M(this.instance.config.capture_performance.__web_vitals_max_value) ? this.instance.config.capture_performance.__web_vitals_max_value : sn;
-      return 0 < e2 && e2 <= 6e4 ? sn : e2;
-    }
-    get isEnabled() {
-      var e2 = C(this.instance.config.capture_performance) ? this.instance.config.capture_performance.web_vitals : void 0;
-      return A(e2) ? e2 : this._enabledServerSide;
-    }
-    startIfEnabled() {
-      this.isEnabled && !this._initialized && (nn.info("enabled, starting..."), this.loadScript(this._startCapturing));
-    }
-    onRemoteConfig(e2) {
-      var t2 = C(e2.capturePerformance) && !!e2.capturePerformance.web_vitals, i2 = C(e2.capturePerformance) ? e2.capturePerformance.web_vitals_allowed_metrics : void 0;
-      this.instance.persistence && (this.instance.persistence.register({ [pe]: t2 }), this.instance.persistence.register({ [ve]: i2 })), this._enabledServerSide = t2, this.startIfEnabled();
-    }
-    loadScript(e2) {
-      var t2, i2, r2;
-      null !== (t2 = p.__PosthogExtensions__) && void 0 !== t2 && t2.postHogWebVitalsCallbacks && e2(), null === (i2 = p.__PosthogExtensions__) || void 0 === i2 || null === (r2 = i2.loadExternalDependency) || void 0 === r2 || r2.call(i2, this.instance, "web-vitals", (t3) => {
-        t3 ? nn.error("failed to load script", t3) : e2();
-      });
-    }
-    _currentURL() {
-      var e2 = t$1 ? t$1.location.href : void 0;
-      return e2 || nn.error("Could not determine current URL"), e2;
-    }
-  }
-  var an = B("[Heatmaps]");
-  function ln(e2) {
-    return C(e2) && "clientX" in e2 && "clientY" in e2 && M(e2.clientX) && M(e2.clientY);
-  }
-  class un {
-    constructor(e2) {
-      var t2;
-      W(this, "rageclicks", new bt()), W(this, "_enabledServerSide", false), W(this, "_initialized", false), W(this, "_flushInterval", null), this.instance = e2, this._enabledServerSide = !(null === (t2 = this.instance.persistence) || void 0 === t2 || !t2.props[de]);
-    }
-    get flushIntervalMilliseconds() {
-      var e2 = 5e3;
-      return C(this.instance.config.capture_heatmaps) && this.instance.config.capture_heatmaps.flush_interval_milliseconds && (e2 = this.instance.config.capture_heatmaps.flush_interval_milliseconds), e2;
-    }
-    get isEnabled() {
-      return F(this.instance.config.capture_heatmaps) ? F(this.instance.config.enable_heatmaps) ? this._enabledServerSide : this.instance.config.enable_heatmaps : false !== this.instance.config.capture_heatmaps;
-    }
-    startIfEnabled() {
-      if (this.isEnabled) {
-        if (this._initialized) return;
-        an.info("starting..."), this._setupListeners(), this._flushInterval = setInterval(this.flush.bind(this), this.flushIntervalMilliseconds);
-      } else {
-        var e2, t2;
-        clearInterval(null !== (e2 = this._flushInterval) && void 0 !== e2 ? e2 : void 0), null === (t2 = this.deadClicksCapture) || void 0 === t2 || t2.stop(), this.getAndClearBuffer();
-      }
-    }
-    onRemoteConfig(e2) {
-      var t2 = !!e2.heatmaps;
-      this.instance.persistence && this.instance.persistence.register({ [de]: t2 }), this._enabledServerSide = t2, this.startIfEnabled();
-    }
-    getAndClearBuffer() {
-      var e2 = this.buffer;
-      return this.buffer = void 0, e2;
-    }
-    _onDeadClick(e2) {
-      this._onClick(e2.originalEvent, "deadclick");
-    }
-    _setupListeners() {
-      t$1 && a$1 && (oe(t$1, "beforeunload", this.flush.bind(this)), oe(a$1, "click", (e2) => this._onClick(e2 || (null == t$1 ? void 0 : t$1.event)), { capture: true }), oe(a$1, "mousemove", (e2) => this._onMouseMove(e2 || (null == t$1 ? void 0 : t$1.event)), { capture: true }), this.deadClicksCapture = new si(this.instance, ri, this._onDeadClick.bind(this)), this.deadClicksCapture.startIfEnabled(), this._initialized = true);
-    }
-    _getProperties(e2, i2) {
-      var r2 = this.instance.scrollManager.scrollY(), n2 = this.instance.scrollManager.scrollX(), s2 = this.instance.scrollManager.scrollElement(), o2 = function(e3, i3, r3) {
-        for (var n3 = e3; n3 && Ge(n3) && !Je(n3, "body"); ) {
-          if (n3 === r3) return false;
-          if (m(i3, null == t$1 ? void 0 : t$1.getComputedStyle(n3).position)) return true;
-          n3 = nt(n3);
-        }
-        return false;
-      }(it(e2), ["fixed", "sticky"], s2);
-      return { x: e2.clientX + (o2 ? 0 : n2), y: e2.clientY + (o2 ? 0 : r2), target_fixed: o2, type: i2 };
-    }
-    _onClick(e2) {
-      var t2, i2 = arguments.length > 1 && void 0 !== arguments[1] ? arguments[1] : "click";
-      if (!Ve(e2.target) && ln(e2)) {
-        var r2 = this._getProperties(e2, i2);
-        null !== (t2 = this.rageclicks) && void 0 !== t2 && t2.isRageClick(e2.clientX, e2.clientY, (/* @__PURE__ */ new Date()).getTime()) && this._capture(z(z({}, r2), {}, { type: "rageclick" })), this._capture(r2);
-      }
-    }
-    _onMouseMove(e2) {
-      !Ve(e2.target) && ln(e2) && (clearTimeout(this._mouseMoveTimeout), this._mouseMoveTimeout = setTimeout(() => {
-        this._capture(this._getProperties(e2, "mousemove"));
-      }, 500));
-    }
-    _capture(e2) {
-      if (t$1) {
-        var i2 = t$1.location.href;
-        this.buffer = this.buffer || {}, this.buffer[i2] || (this.buffer[i2] = []), this.buffer[i2].push(e2);
-      }
-    }
-    flush() {
-      this.buffer && !P(this.buffer) && this.instance.capture("$$heatmap", { $heatmap_data: this.getAndClearBuffer() });
-    }
-  }
-  class cn {
-    constructor(e2) {
-      this._instance = e2;
-    }
-    doPageView(e2, i2) {
-      var r2, n2 = this._previousPageViewProperties(e2, i2);
-      return this._currentPageview = { pathname: null !== (r2 = null == t$1 ? void 0 : t$1.location.pathname) && void 0 !== r2 ? r2 : "", pageViewId: i2, timestamp: e2 }, this._instance.scrollManager.resetContext(), n2;
-    }
-    doPageLeave(e2) {
-      var t2;
-      return this._previousPageViewProperties(e2, null === (t2 = this._currentPageview) || void 0 === t2 ? void 0 : t2.pageViewId);
-    }
-    doEvent() {
-      var e2;
-      return { $pageview_id: null === (e2 = this._currentPageview) || void 0 === e2 ? void 0 : e2.pageViewId };
-    }
-    _previousPageViewProperties(e2, t2) {
-      var i2 = this._currentPageview;
-      if (!i2) return { $pageview_id: t2 };
-      var r2 = { $pageview_id: t2, $prev_pageview_id: i2.pageViewId }, n2 = this._instance.scrollManager.getContext();
-      if (n2 && !this._instance.config.disable_scroll_properties) {
-        var { maxScrollHeight: s2, lastScrollY: o2, maxScrollY: a2, maxContentHeight: l2, lastContentY: u2, maxContentY: c2 } = n2;
-        if (!(F(s2) || F(o2) || F(a2) || F(l2) || F(u2) || F(c2))) {
-          s2 = Math.ceil(s2), o2 = Math.ceil(o2), a2 = Math.ceil(a2), l2 = Math.ceil(l2), u2 = Math.ceil(u2), c2 = Math.ceil(c2);
-          var d2 = s2 <= 1 ? 1 : Ji(o2 / s2, 0, 1), h2 = s2 <= 1 ? 1 : Ji(a2 / s2, 0, 1), p2 = l2 <= 1 ? 1 : Ji(u2 / l2, 0, 1), _2 = l2 <= 1 ? 1 : Ji(c2 / l2, 0, 1);
-          r2 = K(r2, { $prev_pageview_last_scroll: o2, $prev_pageview_last_scroll_percentage: d2, $prev_pageview_max_scroll: a2, $prev_pageview_max_scroll_percentage: h2, $prev_pageview_last_content: u2, $prev_pageview_last_content_percentage: p2, $prev_pageview_max_content: c2, $prev_pageview_max_content_percentage: _2 });
-        }
-      }
-      return i2.pathname && (r2.$prev_pageview_pathname = i2.pathname), i2.timestamp && (r2.$prev_pageview_duration = (e2.getTime() - i2.timestamp.getTime()) / 1e3), r2;
-    }
-  }
-  class dn {
-    constructor(e2) {
-      this.instance = e2;
-    }
-    sendExceptionEvent(e2) {
-      this.instance.capture("$exception", e2, { _noTruncate: true, _batchKey: "exceptionEvent" });
-    }
-  }
-  var hn = "Mobile", pn = "iOS", _n = "Android", vn = "Tablet", gn = _n + " " + vn, fn = "iPad", mn = "Apple", yn = mn + " Watch", bn = "Safari", wn = "BlackBerry", Sn = "Samsung", kn = Sn + "Browser", En = Sn + " Internet", xn = "Chrome", In = xn + " OS", Cn = xn + " " + pn, Pn = "Internet Explorer", Fn = Pn + " " + hn, Tn = "Opera", Rn = Tn + " Mini", $n = "Edge", On = "Microsoft " + $n, Mn = "Firefox", An = Mn + " " + pn, Ln = "Nintendo", Dn = "PlayStation", qn = "Xbox", Nn = _n + " " + hn, Bn = hn + " " + bn, Hn = "Windows", jn = Hn + " Phone", Un = "Nokia", zn = "Ouya", Wn = "Generic", Vn = Wn + " " + hn.toLowerCase(), Gn = Wn + " " + vn.toLowerCase(), Jn = "Konqueror", Yn = "(\\d+(\\.\\d+)?)", Kn = new RegExp("Version/" + Yn), Xn = new RegExp(qn, "i"), Qn = new RegExp(Dn + " \\w+", "i"), Zn = new RegExp(Ln + " \\w+", "i"), es = new RegExp(wn + "|PlayBook|BB10", "i"), ts = { "NT3.51": "NT 3.11", "NT4.0": "NT 4.0", "5.0": "2000", 5.1: "XP", 5.2: "XP", "6.0": "Vista", 6.1: "7", 6.2: "8", 6.3: "8.1", 6.4: "10", "10.0": "10" };
-  var is, rs = (e2, t2) => t2 && m(t2, mn) || function(e3) {
-    return m(e3, bn) && !m(e3, xn) && !m(e3, _n);
-  }(e2), ns = function(e2, t2) {
-    return t2 = t2 || "", m(e2, " OPR/") && m(e2, "Mini") ? Rn : m(e2, " OPR/") ? Tn : es.test(e2) ? wn : m(e2, "IE" + hn) || m(e2, "WPDesktop") ? Fn : m(e2, kn) ? En : m(e2, $n) || m(e2, "Edg/") ? On : m(e2, "FBIOS") ? "Facebook " + hn : m(e2, "UCWEB") || m(e2, "UCBrowser") ? "UC Browser" : m(e2, "CriOS") ? Cn : m(e2, "CrMo") || m(e2, xn) ? xn : m(e2, _n) && m(e2, bn) ? Nn : m(e2, "FxiOS") ? An : m(e2.toLowerCase(), Jn.toLowerCase()) ? Jn : rs(e2, t2) ? m(e2, hn) ? Bn : bn : m(e2, Mn) ? Mn : m(e2, "MSIE") || m(e2, "Trident/") ? Pn : m(e2, "Gecko") ? Mn : "";
-  }, ss = { [Fn]: [new RegExp("rv:" + Yn)], [On]: [new RegExp($n + "?\\/" + Yn)], [xn]: [new RegExp("(" + xn + "|CrMo)\\/" + Yn)], [Cn]: [new RegExp("CriOS\\/" + Yn)], "UC Browser": [new RegExp("(UCBrowser|UCWEB)\\/" + Yn)], [bn]: [Kn], [Bn]: [Kn], [Tn]: [new RegExp("(Opera|OPR)\\/" + Yn)], [Mn]: [new RegExp(Mn + "\\/" + Yn)], [An]: [new RegExp("FxiOS\\/" + Yn)], [Jn]: [new RegExp("Konqueror[:/]?" + Yn, "i")], [wn]: [new RegExp(wn + " " + Yn), Kn], [Nn]: [new RegExp("android\\s" + Yn, "i")], [En]: [new RegExp(kn + "\\/" + Yn)], [Pn]: [new RegExp("(rv:|MSIE )" + Yn)], Mozilla: [new RegExp("rv:" + Yn)] }, os = [[new RegExp(qn + "; " + qn + " (.*?)[);]", "i"), (e2) => [qn, e2 && e2[1] || ""]], [new RegExp(Ln, "i"), [Ln, ""]], [new RegExp(Dn, "i"), [Dn, ""]], [es, [wn, ""]], [new RegExp(Hn, "i"), (e2, t2) => {
-    if (/Phone/.test(t2) || /WPDesktop/.test(t2)) return [jn, ""];
-    if (new RegExp(hn).test(t2) && !/IEMobile\b/.test(t2)) return [Hn + " " + hn, ""];
-    var i2 = /Windows NT ([0-9.]+)/i.exec(t2);
-    if (i2 && i2[1]) {
-      var r2 = i2[1], n2 = ts[r2] || "";
-      return /arm/i.test(t2) && (n2 = "RT"), [Hn, n2];
-    }
-    return [Hn, ""];
-  }], [/((iPhone|iPad|iPod).*?OS (\d+)_(\d+)_?(\d+)?|iPhone)/, (e2) => {
-    if (e2 && e2[3]) {
-      var t2 = [e2[3], e2[4], e2[5] || "0"];
-      return [pn, t2.join(".")];
-    }
-    return [pn, ""];
-  }], [/(watch.*\/(\d+\.\d+\.\d+)|watch os,(\d+\.\d+),)/i, (e2) => {
-    var t2 = "";
-    return e2 && e2.length >= 3 && (t2 = F(e2[2]) ? e2[3] : e2[2]), ["watchOS", t2];
-  }], [new RegExp("(" + _n + " (\\d+)\\.(\\d+)\\.?(\\d+)?|" + _n + ")", "i"), (e2) => {
-    if (e2 && e2[2]) {
-      var t2 = [e2[2], e2[3], e2[4] || "0"];
-      return [_n, t2.join(".")];
-    }
-    return [_n, ""];
-  }], [/Mac OS X (\d+)[_.](\d+)[_.]?(\d+)?/i, (e2) => {
-    var t2 = ["Mac OS X", ""];
-    if (e2 && e2[1]) {
-      var i2 = [e2[1], e2[2], e2[3] || "0"];
-      t2[1] = i2.join(".");
-    }
-    return t2;
-  }], [/Mac/i, ["Mac OS X", ""]], [/CrOS/, [In, ""]], [/Linux|debian/i, ["Linux", ""]]], as = function(e2) {
-    return Zn.test(e2) ? Ln : Qn.test(e2) ? Dn : Xn.test(e2) ? qn : new RegExp(zn, "i").test(e2) ? zn : new RegExp("(" + jn + "|WPDesktop)", "i").test(e2) ? jn : /iPad/.test(e2) ? fn : /iPod/.test(e2) ? "iPod Touch" : /iPhone/.test(e2) ? "iPhone" : /(watch)(?: ?os[,/]|\d,\d\/)[\d.]+/i.test(e2) ? yn : es.test(e2) ? wn : /(kobo)\s(ereader|touch)/i.test(e2) ? "Kobo" : new RegExp(Un, "i").test(e2) ? Un : /(kf[a-z]{2}wi|aeo[c-r]{2})( bui|\))/i.test(e2) || /(kf[a-z]+)( bui|\)).+silk\//i.test(e2) ? "Kindle Fire" : /(Android|ZTE)/i.test(e2) ? !new RegExp(hn).test(e2) || /(9138B|TB782B|Nexus [97]|pixel c|HUAWEISHT|BTV|noble nook|smart ultra 6)/i.test(e2) ? /pixel[\daxl ]{1,6}/i.test(e2) && !/pixel c/i.test(e2) || /(huaweimed-al00|tah-|APA|SM-G92|i980|zte|U304AA)/i.test(e2) || /lmy47v/i.test(e2) && !/QTAQZ3/i.test(e2) ? _n : gn : _n : new RegExp("(pda|" + hn + ")", "i").test(e2) ? Vn : new RegExp(vn, "i").test(e2) && !new RegExp(vn + " pc", "i").test(e2) ? Gn : "";
-  }, ls = "https?://(.*)", us = ["gclid", "gclsrc", "dclid", "gbraid", "wbraid", "fbclid", "msclkid", "twclid", "li_fat_id", "igshid", "ttclid", "rdt_cid", "irclid", "_kx"], cs = X(["utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term", "gad_source", "mc_cid"], us), ds = "<masked>", hs = { campaignParams: function() {
-    var { customTrackedParams: e2, maskPersonalDataProperties: t2, customPersonalDataProperties: i2 } = arguments.length > 0 && void 0 !== arguments[0] ? arguments[0] : {};
-    if (!a$1) return {};
-    var r2 = t2 ? X([], us, i2 || []) : [];
-    return this._campaignParamsFromUrl(xt(a$1.URL, r2, ds), e2);
-  }, _campaignParamsFromUrl: function(e2, t2) {
-    var i2 = cs.concat(t2 || []), r2 = {};
-    return Y(i2, function(t3) {
-      var i3 = Et(e2, t3);
-      r2[t3] = i3 || null;
-    }), r2;
-  }, _searchEngine: function(e2) {
-    return e2 ? 0 === e2.search(ls + "google.([^/?]*)") ? "google" : 0 === e2.search(ls + "bing.com") ? "bing" : 0 === e2.search(ls + "yahoo.com") ? "yahoo" : 0 === e2.search(ls + "duckduckgo.com") ? "duckduckgo" : null : null;
-  }, _searchInfoFromReferrer: function(e2) {
-    var t2 = hs._searchEngine(e2), i2 = "yahoo" != t2 ? "q" : "p", r2 = {};
-    if (!$(t2)) {
-      r2.$search_engine = t2;
-      var n2 = a$1 ? Et(a$1.referrer, i2) : "";
-      n2.length && (r2.ph_keyword = n2);
-    }
-    return r2;
-  }, searchInfo: function() {
-    var e2 = null == a$1 ? void 0 : a$1.referrer;
-    return e2 ? this._searchInfoFromReferrer(e2) : {};
-  }, browser: ns, browserVersion: function(e2, t2) {
-    var i2 = ns(e2, t2), r2 = ss[i2];
-    if (F(r2)) return null;
-    for (var n2 = 0; n2 < r2.length; n2++) {
-      var s2 = r2[n2], o2 = e2.match(s2);
-      if (o2) return parseFloat(o2[o2.length - 2]);
-    }
-    return null;
-  }, browserLanguage: function() {
-    return navigator.language || navigator.userLanguage;
-  }, browserLanguagePrefix: function() {
-    var e2 = this.browserLanguage();
-    return "string" == typeof e2 ? e2.split("-")[0] : void 0;
-  }, os: function(e2) {
-    for (var t2 = 0; t2 < os.length; t2++) {
-      var [i2, r2] = os[t2], n2 = i2.exec(e2), s2 = n2 && (I(r2) ? r2(n2, e2) : r2);
-      if (s2) return s2;
-    }
-    return ["", ""];
-  }, device: as, deviceType: function(e2) {
-    var t2 = as(e2);
-    return t2 === fn || t2 === gn || "Kobo" === t2 || "Kindle Fire" === t2 || t2 === Gn ? vn : t2 === Ln || t2 === qn || t2 === Dn || t2 === zn ? "Console" : t2 === yn ? "Wearable" : t2 ? hn : "Desktop";
-  }, referrer: function() {
-    return (null == a$1 ? void 0 : a$1.referrer) || "$direct";
-  }, referringDomain: function() {
-    var e2;
-    return null != a$1 && a$1.referrer && (null === (e2 = St(a$1.referrer)) || void 0 === e2 ? void 0 : e2.host) || "$direct";
-  }, referrerInfo: function() {
-    return { $referrer: this.referrer(), $referring_domain: this.referringDomain() };
-  }, personInfo: function() {
-    var { maskPersonalDataProperties: e2, customPersonalDataProperties: t2 } = arguments.length > 0 && void 0 !== arguments[0] ? arguments[0] : {}, i2 = e2 ? X([], us, t2 || []) : [], r2 = null == l ? void 0 : l.href.substring(0, 1e3);
-    return { r: this.referrer().substring(0, 1e3), u: r2 ? xt(r2, i2, ds) : void 0 };
-  }, personPropsFromInfo: function(e2) {
-    var t2, { r: i2, u: r2 } = e2, n2 = { $referrer: i2, $referring_domain: null == i2 ? void 0 : "$direct" == i2 ? "$direct" : null === (t2 = St(i2)) || void 0 === t2 ? void 0 : t2.host };
-    if (r2) {
-      n2.$current_url = r2;
-      var s2 = St(r2);
-      n2.$host = null == s2 ? void 0 : s2.host, n2.$pathname = null == s2 ? void 0 : s2.pathname;
-      var o2 = this._campaignParamsFromUrl(r2);
-      K(n2, o2);
-    }
-    if (i2) {
-      var a2 = this._searchInfoFromReferrer(i2);
-      K(n2, a2);
-    }
-    return n2;
-  }, initialPersonPropsFromInfo: function(e2) {
-    var t2 = this.personPropsFromInfo(e2), i2 = {};
-    return Y(t2, function(e3, t3) {
-      i2["$initial_".concat(b(t3))] = e3;
-    }), i2;
-  }, timezone: function() {
-    try {
-      return Intl.DateTimeFormat().resolvedOptions().timeZone;
-    } catch (e2) {
-      return;
-    }
-  }, timezoneOffset: function() {
-    try {
-      return (/* @__PURE__ */ new Date()).getTimezoneOffset();
-    } catch (e2) {
-      return;
-    }
-  }, properties: function() {
-    var { maskPersonalDataProperties: e2, customPersonalDataProperties: i2 } = arguments.length > 0 && void 0 !== arguments[0] ? arguments[0] : {};
-    if (!h) return {};
-    var r2 = e2 ? X([], us, i2 || []) : [], [n2, s2] = hs.os(h);
-    return K(te({ $os: n2, $os_version: s2, $browser: hs.browser(h, navigator.vendor), $device: hs.device(h), $device_type: hs.deviceType(h), $timezone: hs.timezone(), $timezone_offset: hs.timezoneOffset() }), { $current_url: xt(null == l ? void 0 : l.href, r2, ds), $host: null == l ? void 0 : l.host, $pathname: null == l ? void 0 : l.pathname, $raw_user_agent: h.length > 1e3 ? h.substring(0, 997) + "..." : h, $browser_version: hs.browserVersion(h, navigator.vendor), $browser_language: hs.browserLanguage(), $browser_language_prefix: hs.browserLanguagePrefix(), $screen_height: null == t$1 ? void 0 : t$1.screen.height, $screen_width: null == t$1 ? void 0 : t$1.screen.width, $viewport_height: null == t$1 ? void 0 : t$1.innerHeight, $viewport_width: null == t$1 ? void 0 : t$1.innerWidth, $lib: "web", $lib_version: _.LIB_VERSION, $insert_id: Math.random().toString(36).substring(2, 10) + Math.random().toString(36).substring(2, 10), $time: Date.now() / 1e3 });
-  }, people_properties: function() {
-    if (!h) return {};
-    var [e2, t2] = hs.os(h);
-    return K(te({ $os: e2, $os_version: t2, $browser: hs.browser(h, navigator.vendor) }), { $browser_version: hs.browserVersion(h, navigator.vendor) });
-  } }, ps = B("[FeatureFlags]"), _s = "$active_feature_flags", vs = "$override_feature_flags", gs = "$feature_flag_payloads", fs = "$override_feature_flag_payloads", ms = "$feature_flag_request_id", ys = (e2) => {
-    var t2 = {};
-    for (var [i2, r2] of Q(e2 || {})) r2 && (t2[i2] = r2);
-    return t2;
-  }, bs = (e2) => {
-    var t2 = e2.flags;
-    return t2 ? (e2.featureFlags = Object.fromEntries(Object.keys(t2).map((e3) => {
-      var i2;
-      return [e3, null !== (i2 = t2[e3].variant) && void 0 !== i2 ? i2 : t2[e3].enabled];
-    })), e2.featureFlagPayloads = Object.fromEntries(Object.keys(t2).filter((e3) => t2[e3].enabled).filter((e3) => {
-      var i2;
-      return null === (i2 = t2[e3].metadata) || void 0 === i2 ? void 0 : i2.payload;
-    }).map((e3) => {
-      var i2;
-      return [e3, null === (i2 = t2[e3].metadata) || void 0 === i2 ? void 0 : i2.payload];
-    }))) : ps.warn("Using an older version of the feature flags endpoint. Please upgrade your PostHog server to the latest version"), e2;
-  };
-  !function(e2) {
-    e2.FeatureFlags = "feature_flags", e2.Recordings = "recordings";
-  }(is || (is = {}));
-  class ws {
-    constructor(e2) {
-      W(this, "_override_warning", false), W(this, "_hasLoadedFlags", false), W(this, "_requestInFlight", false), W(this, "_reloadingDisabled", false), W(this, "_additionalReloadRequested", false), W(this, "_decideCalled", false), W(this, "_flagsLoadedFromRemote", false), this.instance = e2, this.featureFlagEventHandlers = [];
-    }
-    decide() {
-      if (this.instance.config.__preview_remote_config) this._decideCalled = true;
-      else {
-        var e2 = !this._reloadDebouncer && (this.instance.config.advanced_disable_feature_flags || this.instance.config.advanced_disable_feature_flags_on_first_load);
-        this._callDecideEndpoint({ disableFlags: e2 });
-      }
-    }
-    get hasLoadedFlags() {
-      return this._hasLoadedFlags;
-    }
-    getFlags() {
-      return Object.keys(this.getFlagVariants());
-    }
-    getFlagsWithDetails() {
-      var e2 = this.instance.get_property(Te), t2 = this.instance.get_property(vs), i2 = this.instance.get_property(fs);
-      if (!i2 && !t2) return e2 || {};
-      var r2 = K({}, e2 || {}), n2 = [.../* @__PURE__ */ new Set([...Object.keys(i2 || {}), ...Object.keys(t2 || {})])];
-      for (var s2 of n2) {
-        var o2, a2, l2 = r2[s2], u2 = null == t2 ? void 0 : t2[s2], c2 = F(u2) ? null !== (o2 = null == l2 ? void 0 : l2.enabled) && void 0 !== o2 && o2 : !!u2, d2 = F(u2) ? l2.variant : "string" == typeof u2 ? u2 : void 0, h2 = null == i2 ? void 0 : i2[s2], p2 = z(z({}, l2), {}, { enabled: c2, variant: c2 ? null != d2 ? d2 : null == l2 ? void 0 : l2.variant : void 0 });
-        if (c2 !== (null == l2 ? void 0 : l2.enabled) && (p2.original_enabled = null == l2 ? void 0 : l2.enabled), d2 !== (null == l2 ? void 0 : l2.variant) && (p2.original_variant = null == l2 ? void 0 : l2.variant), h2) p2.metadata = z(z({}, null == l2 ? void 0 : l2.metadata), {}, { payload: h2, original_payload: null == l2 || null === (a2 = l2.metadata) || void 0 === a2 ? void 0 : a2.payload });
-        r2[s2] = p2;
-      }
-      return this._override_warning || (ps.warn(" Overriding feature flag details!", { flagDetails: e2, overriddenPayloads: i2, finalDetails: r2 }), this._override_warning = true), r2;
-    }
-    getFlagVariants() {
-      var e2 = this.instance.get_property(Pe), t2 = this.instance.get_property(vs);
-      if (!t2) return e2 || {};
-      for (var i2 = K({}, e2), r2 = Object.keys(t2), n2 = 0; n2 < r2.length; n2++) i2[r2[n2]] = t2[r2[n2]];
-      return this._override_warning || (ps.warn(" Overriding feature flags!", { enabledFlags: e2, overriddenFlags: t2, finalFlags: i2 }), this._override_warning = true), i2;
-    }
-    getFlagPayloads() {
-      var e2 = this.instance.get_property(gs), t2 = this.instance.get_property(fs);
-      if (!t2) return e2 || {};
-      for (var i2 = K({}, e2 || {}), r2 = Object.keys(t2), n2 = 0; n2 < r2.length; n2++) i2[r2[n2]] = t2[r2[n2]];
-      return this._override_warning || (ps.warn(" Overriding feature flag payloads!", { flagPayloads: e2, overriddenPayloads: t2, finalPayloads: i2 }), this._override_warning = true), i2;
-    }
-    reloadFeatureFlags() {
-      this._reloadingDisabled || this.instance.config.advanced_disable_feature_flags || this._reloadDebouncer || (this._reloadDebouncer = setTimeout(() => {
-        this._callDecideEndpoint();
-      }, 5));
-    }
-    clearDebouncer() {
-      clearTimeout(this._reloadDebouncer), this._reloadDebouncer = void 0;
-    }
-    ensureFlagsLoaded() {
-      this._hasLoadedFlags || this._requestInFlight || this._reloadDebouncer || this.reloadFeatureFlags();
-    }
-    setAnonymousDistinctId(e2) {
-      this.$anon_distinct_id = e2;
-    }
-    setReloadingPaused(e2) {
-      this._reloadingDisabled = e2;
-    }
-    _callDecideEndpoint(t2) {
-      var i2;
-      if (this.clearDebouncer(), !this.instance.config.advanced_disable_decide) if (this._requestInFlight) this._additionalReloadRequested = true;
-      else {
-        var r2 = { token: this.instance.config.token, distinct_id: this.instance.get_distinct_id(), groups: this.instance.getGroups(), $anon_distinct_id: this.$anon_distinct_id, person_properties: z(z({}, (null === (i2 = this.instance.persistence) || void 0 === i2 ? void 0 : i2.get_initial_props()) || {}), this.instance.get_property(Re) || {}), group_properties: this.instance.get_property($e) };
-        (null != t2 && t2.disableFlags || this.instance.config.advanced_disable_feature_flags) && (r2.disable_flags = true);
-        var n2 = this.instance.config.__preview_flags_v2 && this.instance.config.__preview_remote_config;
-        n2 && (r2.timezone = hs.timezone()), this._requestInFlight = true, this.instance._send_request({ method: "POST", url: this.instance.requestRouter.endpointFor("api", n2 ? "/flags/?v=2" : "/decide/?v=4"), data: r2, compression: this.instance.config.disable_compression ? void 0 : e$1.Base64, timeout: this.instance.config.feature_flag_request_timeout_ms, callback: (e2) => {
-          var t3, i3, n3, s2 = true;
-          (200 === e2.statusCode && (this._additionalReloadRequested || (this.$anon_distinct_id = void 0), s2 = false), this._requestInFlight = false, this._decideCalled) || (this._decideCalled = true, this.instance._onRemoteConfig(null !== (n3 = e2.json) && void 0 !== n3 ? n3 : {}));
-          r2.disable_flags && !this._additionalReloadRequested || (this._flagsLoadedFromRemote = !s2, e2.json && null !== (t3 = e2.json.quotaLimited) && void 0 !== t3 && t3.includes(is.FeatureFlags) ? ps.warn("You have hit your feature flags quota limit, and will not be able to load feature flags until the quota is reset.  Please visit https://posthog.com/docs/billing/limits-alerts to learn more.") : (this.receivedFeatureFlags(null !== (i3 = e2.json) && void 0 !== i3 ? i3 : {}, s2), this._additionalReloadRequested && (this._additionalReloadRequested = false, this._callDecideEndpoint())));
-        } });
-      }
-    }
-    getFeatureFlag(e2) {
-      var t2 = arguments.length > 1 && void 0 !== arguments[1] ? arguments[1] : {};
-      if (this._hasLoadedFlags || this.getFlags() && this.getFlags().length > 0) {
-        var i2 = this.getFlagVariants()[e2], r2 = "".concat(i2), n2 = this.instance.get_property(ms) || void 0, s2 = this.instance.get_property(Ae) || {};
-        if ((t2.send_event || !("send_event" in t2)) && (!(e2 in s2) || !s2[e2].includes(r2))) {
-          var o2, a2, l2, u2, c2, d2, h2, p2, _2, v2, g3;
-          x(s2[e2]) ? s2[e2].push(r2) : s2[e2] = [r2], null === (o2 = this.instance.persistence) || void 0 === o2 || o2.register({ [Ae]: s2 });
-          var f2 = this.getFeatureFlagDetails(e2), m2 = { $feature_flag: e2, $feature_flag_response: i2, $feature_flag_payload: this.getFeatureFlagPayload(e2) || null, $feature_flag_request_id: n2, $feature_flag_bootstrapped_response: (null === (a2 = this.instance.config.bootstrap) || void 0 === a2 || null === (l2 = a2.featureFlags) || void 0 === l2 ? void 0 : l2[e2]) || null, $feature_flag_bootstrapped_payload: (null === (u2 = this.instance.config.bootstrap) || void 0 === u2 || null === (c2 = u2.featureFlagPayloads) || void 0 === c2 ? void 0 : c2[e2]) || null, $used_bootstrap_value: !this._flagsLoadedFromRemote };
-          F(null == f2 || null === (d2 = f2.metadata) || void 0 === d2 ? void 0 : d2.version) || (m2.$feature_flag_version = f2.metadata.version);
-          var y2, b2 = null !== (h2 = null == f2 || null === (p2 = f2.reason) || void 0 === p2 ? void 0 : p2.description) && void 0 !== h2 ? h2 : null == f2 || null === (_2 = f2.reason) || void 0 === _2 ? void 0 : _2.code;
-          if (b2 && (m2.$feature_flag_reason = b2), null != f2 && null !== (v2 = f2.metadata) && void 0 !== v2 && v2.id && (m2.$feature_flag_id = f2.metadata.id), F(null == f2 ? void 0 : f2.original_variant) && F(null == f2 ? void 0 : f2.original_enabled) || (m2.$feature_flag_original_response = F(f2.original_variant) ? f2.original_enabled : f2.original_variant), null != f2 && null !== (g3 = f2.metadata) && void 0 !== g3 && g3.original_payload) m2.$feature_flag_original_payload = null == f2 || null === (y2 = f2.metadata) || void 0 === y2 ? void 0 : y2.original_payload;
-          this.instance.capture("$feature_flag_called", m2);
-        }
-        return i2;
-      }
-      ps.warn('getFeatureFlag for key "' + e2 + `" failed. Feature flags didn't load in time.`);
-    }
-    getFeatureFlagDetails(e2) {
-      return this.getFlagsWithDetails()[e2];
-    }
-    getFeatureFlagPayload(e2) {
-      return this.getFlagPayloads()[e2];
-    }
-    getRemoteConfigPayload(t2, i2) {
-      var r2 = this.instance.config.token;
-      this.instance._send_request({ method: "POST", url: this.instance.requestRouter.endpointFor("api", "/decide/?v=4"), data: { distinct_id: this.instance.get_distinct_id(), token: r2 }, compression: this.instance.config.disable_compression ? void 0 : e$1.Base64, timeout: this.instance.config.feature_flag_request_timeout_ms, callback: (e2) => {
-        var r3, n2 = null === (r3 = e2.json) || void 0 === r3 ? void 0 : r3.featureFlagPayloads;
-        i2((null == n2 ? void 0 : n2[t2]) || void 0);
-      } });
-    }
-    isFeatureEnabled(e2) {
-      var t2 = arguments.length > 1 && void 0 !== arguments[1] ? arguments[1] : {};
-      if (this._hasLoadedFlags || this.getFlags() && this.getFlags().length > 0) return !!this.getFeatureFlag(e2, t2);
-      ps.warn('isFeatureEnabled for key "' + e2 + `" failed. Feature flags didn't load in time.`);
-    }
-    addFeatureFlagsHandler(e2) {
-      this.featureFlagEventHandlers.push(e2);
-    }
-    removeFeatureFlagsHandler(e2) {
-      this.featureFlagEventHandlers = this.featureFlagEventHandlers.filter((t2) => t2 !== e2);
-    }
-    receivedFeatureFlags(e2, t2) {
-      if (this.instance.persistence) {
-        this._hasLoadedFlags = true;
-        var i2 = this.getFlagVariants(), r2 = this.getFlagPayloads(), n2 = this.getFlagsWithDetails();
-        !function(e3, t3) {
-          var i3 = arguments.length > 2 && void 0 !== arguments[2] ? arguments[2] : {}, r3 = arguments.length > 3 && void 0 !== arguments[3] ? arguments[3] : {}, n3 = arguments.length > 4 && void 0 !== arguments[4] ? arguments[4] : {}, s2 = bs(e3), o2 = s2.flags, a2 = s2.featureFlags, l2 = s2.featureFlagPayloads;
-          if (a2) {
-            var u2 = e3.requestId;
-            if (x(a2)) {
-              ps.warn("v1 of the feature flags endpoint is deprecated. Please use the latest version.");
-              var c2 = {};
-              if (a2) for (var d2 = 0; d2 < a2.length; d2++) c2[a2[d2]] = true;
-              t3 && t3.register({ [_s]: a2, [Pe]: c2 });
-            } else {
-              var h2 = a2, p2 = l2, _2 = o2;
-              e3.errorsWhileComputingFlags && (h2 = z(z({}, i3), h2), p2 = z(z({}, r3), p2), _2 = z(z({}, n3), _2)), t3 && t3.register(z({ [_s]: Object.keys(ys(h2)), [Pe]: h2 || {}, [gs]: p2 || {}, [Te]: _2 || {} }, u2 ? { [ms]: u2 } : {}));
-            }
-          }
-        }(e2, this.instance.persistence, i2, r2, n2), this._fireFeatureFlagsCallbacks(t2);
-      }
-    }
-    override(e2) {
-      var t2 = arguments.length > 1 && void 0 !== arguments[1] && arguments[1];
-      ps.warn("override is deprecated. Please use overrideFeatureFlags instead."), this.overrideFeatureFlags({ flags: e2, suppressWarning: t2 });
-    }
-    overrideFeatureFlags(e2) {
-      if (!this.instance.__loaded || !this.instance.persistence) return ps.uninitializedWarning("posthog.featureFlags.overrideFeatureFlags");
-      if (false === e2) return this.instance.persistence.unregister(vs), this.instance.persistence.unregister(fs), void this._fireFeatureFlagsCallbacks();
-      if (e2 && "object" == typeof e2 && ("flags" in e2 || "payloads" in e2)) {
-        var t2, i2 = e2;
-        if (this._override_warning = Boolean(null !== (t2 = i2.suppressWarning) && void 0 !== t2 && t2), "flags" in i2) {
-          if (false === i2.flags) this.instance.persistence.unregister(vs);
-          else if (i2.flags) if (x(i2.flags)) {
-            for (var r2 = {}, n2 = 0; n2 < i2.flags.length; n2++) r2[i2.flags[n2]] = true;
-            this.instance.persistence.register({ [vs]: r2 });
-          } else this.instance.persistence.register({ [vs]: i2.flags });
-        }
-        return "payloads" in i2 && (false === i2.payloads ? this.instance.persistence.unregister(fs) : i2.payloads && this.instance.persistence.register({ [fs]: i2.payloads })), void this._fireFeatureFlagsCallbacks();
-      }
-      this._fireFeatureFlagsCallbacks();
-    }
-    onFeatureFlags(e2) {
-      if (this.addFeatureFlagsHandler(e2), this._hasLoadedFlags) {
-        var { flags: t2, flagVariants: i2 } = this._prepareFeatureFlagsForCallbacks();
-        e2(t2, i2);
-      }
-      return () => this.removeFeatureFlagsHandler(e2);
-    }
-    updateEarlyAccessFeatureEnrollment(e2, t2) {
-      var i2, r2 = (this.instance.get_property(Fe) || []).find((t3) => t3.flagKey === e2), n2 = { ["$feature_enrollment/".concat(e2)]: t2 }, s2 = { $feature_flag: e2, $feature_enrollment: t2, $set: n2 };
-      r2 && (s2.$early_access_feature_name = r2.name), this.instance.capture("$feature_enrollment_update", s2), this.setPersonPropertiesForFlags(n2, false);
-      var o2 = z(z({}, this.getFlagVariants()), {}, { [e2]: t2 });
-      null === (i2 = this.instance.persistence) || void 0 === i2 || i2.register({ [_s]: Object.keys(ys(o2)), [Pe]: o2 }), this._fireFeatureFlagsCallbacks();
-    }
-    getEarlyAccessFeatures(e2) {
-      var t2 = arguments.length > 1 && void 0 !== arguments[1] && arguments[1], i2 = arguments.length > 2 ? arguments[2] : void 0, r2 = this.instance.get_property(Fe), n2 = i2 ? "&".concat(i2.map((e3) => "stage=".concat(e3)).join("&")) : "";
-      if (r2 && !t2) return e2(r2);
-      this.instance._send_request({ url: this.instance.requestRouter.endpointFor("api", "/api/early_access_features/?token=".concat(this.instance.config.token).concat(n2)), method: "GET", callback: (t3) => {
-        var i3;
-        if (t3.json) {
-          var r3 = t3.json.earlyAccessFeatures;
-          return null === (i3 = this.instance.persistence) || void 0 === i3 || i3.register({ [Fe]: r3 }), e2(r3);
-        }
-      } });
-    }
-    _prepareFeatureFlagsForCallbacks() {
-      var e2 = this.getFlags(), t2 = this.getFlagVariants();
-      return { flags: e2.filter((e3) => t2[e3]), flagVariants: Object.keys(t2).filter((e3) => t2[e3]).reduce((e3, i2) => (e3[i2] = t2[i2], e3), {}) };
-    }
-    _fireFeatureFlagsCallbacks(e2) {
-      var { flags: t2, flagVariants: i2 } = this._prepareFeatureFlagsForCallbacks();
-      this.featureFlagEventHandlers.forEach((r2) => r2(t2, i2, { errorsLoading: e2 }));
-    }
-    setPersonPropertiesForFlags(e2) {
-      var t2 = !(arguments.length > 1 && void 0 !== arguments[1]) || arguments[1], i2 = this.instance.get_property(Re) || {};
-      this.instance.register({ [Re]: z(z({}, i2), e2) }), t2 && this.instance.reloadFeatureFlags();
-    }
-    resetPersonPropertiesForFlags() {
-      this.instance.unregister(Re);
-    }
-    setGroupPropertiesForFlags(e2) {
-      var t2 = !(arguments.length > 1 && void 0 !== arguments[1]) || arguments[1], i2 = this.instance.get_property($e) || {};
-      0 !== Object.keys(i2).length && Object.keys(i2).forEach((t3) => {
-        i2[t3] = z(z({}, i2[t3]), e2[t3]), delete e2[t3];
-      }), this.instance.register({ [$e]: z(z({}, i2), e2) }), t2 && this.instance.reloadFeatureFlags();
-    }
-    resetGroupPropertiesForFlags(e2) {
-      if (e2) {
-        var t2 = this.instance.get_property($e) || {};
-        this.instance.register({ [$e]: z(z({}, t2), {}, { [e2]: {} }) });
-      } else this.instance.unregister($e);
-    }
-  }
-  var Ss = ["cookie", "localstorage", "localstorage+cookie", "sessionstorage", "memory"];
-  class ks {
-    constructor(e2) {
-      this.config = e2, this.props = {}, this.campaign_params_saved = false, this.name = ((e3) => {
-        var t2 = "";
-        return e3.token && (t2 = e3.token.replace(/\+/g, "PL").replace(/\//g, "SL").replace(/=/g, "EQ")), e3.persistence_name ? "ph_" + e3.persistence_name : "ph_" + t2 + "_posthog";
-      })(e2), this.storage = this.buildStorage(e2), this.load(), e2.debug && N.info("Persistence loaded", e2.persistence, z({}, this.props)), this.update_config(e2, e2), this.save();
-    }
-    buildStorage(e2) {
-      -1 === Ss.indexOf(e2.persistence.toLowerCase()) && (N.critical("Unknown persistence type " + e2.persistence + "; falling back to localStorage+cookie"), e2.persistence = "localStorage+cookie");
-      var t2 = e2.persistence.toLowerCase();
-      return "localstorage" === t2 && Jt.is_supported() ? Jt : "localstorage+cookie" === t2 && Kt.is_supported() ? Kt : "sessionstorage" === t2 && ei.is_supported() ? ei : "memory" === t2 ? Qt : "cookie" === t2 ? Vt : Kt.is_supported() ? Kt : Vt;
-    }
-    properties() {
-      var e2 = {};
-      return Y(this.props, function(t2, i2) {
-        if (i2 === Pe && C(t2)) for (var r2 = Object.keys(t2), n2 = 0; n2 < r2.length; n2++) e2["$feature/".concat(r2[n2])] = t2[r2[n2]];
-        else a2 = i2, l2 = false, ($(o2 = We) ? l2 : s$1 && o2.indexOf === s$1 ? -1 != o2.indexOf(a2) : (Y(o2, function(e3) {
-          if (l2 || (l2 = e3 === a2)) return G;
-        }), l2)) || (e2[i2] = t2);
-        var o2, a2, l2;
-      }), e2;
-    }
-    load() {
-      if (!this.disabled) {
-        var e2 = this.storage.parse(this.name);
-        e2 && (this.props = K({}, e2));
-      }
-    }
-    save() {
-      this.disabled || this.storage.set(this.name, this.props, this.expire_days, this.cross_subdomain, this.secure, this.config.debug);
-    }
-    remove() {
-      this.storage.remove(this.name, false), this.storage.remove(this.name, true);
-    }
-    clear() {
-      this.remove(), this.props = {};
-    }
-    register_once(e2, t2, i2) {
-      if (C(e2)) {
-        F(t2) && (t2 = "None"), this.expire_days = F(i2) ? this.default_expiry : i2;
-        var r2 = false;
-        if (Y(e2, (e3, i3) => {
-          this.props.hasOwnProperty(i3) && this.props[i3] !== t2 || (this.props[i3] = e3, r2 = true);
-        }), r2) return this.save(), true;
-      }
-      return false;
-    }
-    register(e2, t2) {
-      if (C(e2)) {
-        this.expire_days = F(t2) ? this.default_expiry : t2;
-        var i2 = false;
-        if (Y(e2, (t3, r2) => {
-          e2.hasOwnProperty(r2) && this.props[r2] !== t3 && (this.props[r2] = t3, i2 = true);
-        }), i2) return this.save(), true;
-      }
-      return false;
-    }
-    unregister(e2) {
-      e2 in this.props && (delete this.props[e2], this.save());
-    }
-    update_campaign_params() {
-      if (!this.campaign_params_saved) {
-        var e2 = hs.campaignParams({ customTrackedParams: this.config.custom_campaign_params, maskPersonalDataProperties: this.config.mask_personal_data_properties, customPersonalDataProperties: this.config.custom_personal_data_properties });
-        P(te(e2)) || this.register(e2), this.campaign_params_saved = true;
-      }
-    }
-    update_search_keyword() {
-      this.register(hs.searchInfo());
-    }
-    update_referrer_info() {
-      this.register_once(hs.referrerInfo(), void 0);
-    }
-    set_initial_person_info() {
-      this.props[Ne] || this.props[Be] || this.register_once({ [He]: hs.personInfo({ maskPersonalDataProperties: this.config.mask_personal_data_properties, customPersonalDataProperties: this.config.custom_personal_data_properties }) }, void 0);
-    }
-    get_referrer_info() {
-      return te({ $referrer: this.props.$referrer, $referring_domain: this.props.$referring_domain });
-    }
-    get_initial_props() {
-      var e2 = {};
-      Y([Be, Ne], (t3) => {
-        var i3 = this.props[t3];
-        i3 && Y(i3, function(t4, i4) {
-          e2["$initial_" + b(i4)] = t4;
-        });
-      });
-      var t2 = this.props[He];
-      if (t2) {
-        var i2 = hs.initialPersonPropsFromInfo(t2);
-        K(e2, i2);
-      }
-      return e2;
-    }
-    safe_merge(e2) {
-      return Y(this.props, function(t2, i2) {
-        i2 in e2 || (e2[i2] = t2);
-      }), e2;
-    }
-    update_config(e2, t2) {
-      if (this.default_expiry = this.expire_days = e2.cookie_expiration, this.set_disabled(e2.disable_persistence), this.set_cross_subdomain(e2.cross_subdomain_cookie), this.set_secure(e2.secure_cookie), e2.persistence !== t2.persistence) {
-        var i2 = this.buildStorage(e2), r2 = this.props;
-        this.clear(), this.storage = i2, this.props = r2, this.save();
-      }
-    }
-    set_disabled(e2) {
-      this.disabled = e2, this.disabled ? this.remove() : this.save();
-    }
-    set_cross_subdomain(e2) {
-      e2 !== this.cross_subdomain && (this.cross_subdomain = e2, this.remove(), this.save());
-    }
-    get_cross_subdomain() {
-      return !!this.cross_subdomain;
-    }
-    set_secure(e2) {
-      e2 !== this.secure && (this.secure = e2, this.remove(), this.save());
-    }
-    set_event_timer(e2, t2) {
-      var i2 = this.props[ue] || {};
-      i2[e2] = t2, this.props[ue] = i2, this.save();
-    }
-    remove_event_timer(e2) {
-      var t2 = (this.props[ue] || {})[e2];
-      return F(t2) || (delete this.props[ue][e2], this.save()), t2;
-    }
-    get_property(e2) {
-      return this.props[e2];
-    }
-    set_property(e2, t2) {
-      this.props[e2] = t2, this.save();
-    }
-  }
-  var Es, xs, Is, Cs, Ps, Fs, Ts, Rs, $s, Os, Ms, As, Ls = {}, Ds = [], qs = /acit|ex(?:s|g|n|p|$)|rph|grid|ows|mnc|ntw|ine[ch]|zoo|^ord|itera/i, Ns = Array.isArray;
-  function Bs(e2, t2) {
-    for (var i2 in t2) e2[i2] = t2[i2];
-    return e2;
-  }
-  function Hs(e2) {
-    var t2 = e2.parentNode;
-    t2 && t2.removeChild(e2);
-  }
-  function js(e2, t2, i2, r2, n2) {
-    var s2 = { type: e2, props: t2, key: i2, ref: r2, __k: null, __: null, __b: 0, __e: null, __d: void 0, __c: null, constructor: void 0, __v: null == n2 ? ++Is : n2, __i: -1, __u: 0 };
-    return null == n2 && null != xs.vnode && xs.vnode(s2), s2;
-  }
-  function Us(e2) {
-    return e2.children;
-  }
-  function zs(e2, t2) {
-    this.props = e2, this.context = t2;
-  }
-  function Ws(e2, t2) {
-    if (null == t2) return e2.__ ? Ws(e2.__, e2.__i + 1) : null;
-    for (var i2; t2 < e2.__k.length; t2++) if (null != (i2 = e2.__k[t2]) && null != i2.__e) return i2.__e;
-    return "function" == typeof e2.type ? Ws(e2) : null;
-  }
-  function Vs(e2) {
-    var t2, i2;
-    if (null != (e2 = e2.__) && null != e2.__c) {
-      for (e2.__e = e2.__c.base = null, t2 = 0; t2 < e2.__k.length; t2++) if (null != (i2 = e2.__k[t2]) && null != i2.__e) {
-        e2.__e = e2.__c.base = i2.__e;
-        break;
-      }
-      return Vs(e2);
-    }
-  }
-  function Gs(e2) {
-    (!e2.__d && (e2.__d = true) && Cs.push(e2) && !Js.__r++ || Ps !== xs.debounceRendering) && ((Ps = xs.debounceRendering) || Fs)(Js);
-  }
-  function Js() {
-    var e2, t2, i2, r2, n2, s2, o2, a2, l2;
-    for (Cs.sort(Ts); e2 = Cs.shift(); ) e2.__d && (t2 = Cs.length, r2 = void 0, s2 = (n2 = (i2 = e2).__v).__e, a2 = [], l2 = [], (o2 = i2.__P) && ((r2 = Bs({}, n2)).__v = n2.__v + 1, xs.vnode && xs.vnode(r2), ro(o2, r2, n2, i2.__n, void 0 !== o2.ownerSVGElement, 32 & n2.__u ? [s2] : null, a2, null == s2 ? Ws(n2) : s2, !!(32 & n2.__u), l2), r2.__.__k[r2.__i] = r2, no(a2, r2, l2), r2.__e != s2 && Vs(r2)), Cs.length > t2 && Cs.sort(Ts));
-    Js.__r = 0;
-  }
-  function Ys(e2, t2, i2, r2, n2, s2, o2, a2, l2, u2, c2) {
-    var d2, h2, p2, _2, v2, g3 = r2 && r2.__k || Ds, f2 = t2.length;
-    for (i2.__d = l2, Ks(i2, t2, g3), l2 = i2.__d, d2 = 0; d2 < f2; d2++) null != (p2 = i2.__k[d2]) && "boolean" != typeof p2 && "function" != typeof p2 && (h2 = -1 === p2.__i ? Ls : g3[p2.__i] || Ls, p2.__i = d2, ro(e2, p2, h2, n2, s2, o2, a2, l2, u2, c2), _2 = p2.__e, p2.ref && h2.ref != p2.ref && (h2.ref && oo(h2.ref, null, p2), c2.push(p2.ref, p2.__c || _2, p2)), null == v2 && null != _2 && (v2 = _2), 65536 & p2.__u || h2.__k === p2.__k ? l2 = Xs(p2, l2, e2) : "function" == typeof p2.type && void 0 !== p2.__d ? l2 = p2.__d : _2 && (l2 = _2.nextSibling), p2.__d = void 0, p2.__u &= -196609);
-    i2.__d = l2, i2.__e = v2;
-  }
-  function Ks(e2, t2, i2) {
-    var r2, n2, s2, o2, a2, l2 = t2.length, u2 = i2.length, c2 = u2, d2 = 0;
-    for (e2.__k = [], r2 = 0; r2 < l2; r2++) null != (n2 = e2.__k[r2] = null == (n2 = t2[r2]) || "boolean" == typeof n2 || "function" == typeof n2 ? null : "string" == typeof n2 || "number" == typeof n2 || "bigint" == typeof n2 || n2.constructor == String ? js(null, n2, null, null, n2) : Ns(n2) ? js(Us, { children: n2 }, null, null, null) : void 0 === n2.constructor && n2.__b > 0 ? js(n2.type, n2.props, n2.key, n2.ref ? n2.ref : null, n2.__v) : n2) ? (n2.__ = e2, n2.__b = e2.__b + 1, a2 = Qs(n2, i2, o2 = r2 + d2, c2), n2.__i = a2, s2 = null, -1 !== a2 && (c2--, (s2 = i2[a2]) && (s2.__u |= 131072)), null == s2 || null === s2.__v ? (-1 == a2 && d2--, "function" != typeof n2.type && (n2.__u |= 65536)) : a2 !== o2 && (a2 === o2 + 1 ? d2++ : a2 > o2 ? c2 > l2 - o2 ? d2 += a2 - o2 : d2-- : d2 = a2 < o2 && a2 == o2 - 1 ? a2 - o2 : 0, a2 !== r2 + d2 && (n2.__u |= 65536))) : (s2 = i2[r2]) && null == s2.key && s2.__e && (s2.__e == e2.__d && (e2.__d = Ws(s2)), ao(s2, s2, false), i2[r2] = null, c2--);
-    if (c2) for (r2 = 0; r2 < u2; r2++) null != (s2 = i2[r2]) && 0 == (131072 & s2.__u) && (s2.__e == e2.__d && (e2.__d = Ws(s2)), ao(s2, s2));
-  }
-  function Xs(e2, t2, i2) {
-    var r2, n2;
-    if ("function" == typeof e2.type) {
-      for (r2 = e2.__k, n2 = 0; r2 && n2 < r2.length; n2++) r2[n2] && (r2[n2].__ = e2, t2 = Xs(r2[n2], t2, i2));
-      return t2;
-    }
-    return e2.__e != t2 && (i2.insertBefore(e2.__e, t2 || null), t2 = e2.__e), t2 && t2.nextSibling;
-  }
-  function Qs(e2, t2, i2, r2) {
-    var n2 = e2.key, s2 = e2.type, o2 = i2 - 1, a2 = i2 + 1, l2 = t2[i2];
-    if (null === l2 || l2 && n2 == l2.key && s2 === l2.type) return i2;
-    if (r2 > (null != l2 && 0 == (131072 & l2.__u) ? 1 : 0)) for (; o2 >= 0 || a2 < t2.length; ) {
-      if (o2 >= 0) {
-        if ((l2 = t2[o2]) && 0 == (131072 & l2.__u) && n2 == l2.key && s2 === l2.type) return o2;
-        o2--;
-      }
-      if (a2 < t2.length) {
-        if ((l2 = t2[a2]) && 0 == (131072 & l2.__u) && n2 == l2.key && s2 === l2.type) return a2;
-        a2++;
-      }
-    }
-    return -1;
-  }
-  function Zs(e2, t2, i2) {
-    "-" === t2[0] ? e2.setProperty(t2, null == i2 ? "" : i2) : e2[t2] = null == i2 ? "" : "number" != typeof i2 || qs.test(t2) ? i2 : i2 + "px";
-  }
-  function eo(e2, t2, i2, r2, n2) {
-    var s2;
-    e: if ("style" === t2) if ("string" == typeof i2) e2.style.cssText = i2;
-    else {
-      if ("string" == typeof r2 && (e2.style.cssText = r2 = ""), r2) for (t2 in r2) i2 && t2 in i2 || Zs(e2.style, t2, "");
-      if (i2) for (t2 in i2) r2 && i2[t2] === r2[t2] || Zs(e2.style, t2, i2[t2]);
-    }
-    else if ("o" === t2[0] && "n" === t2[1]) s2 = t2 !== (t2 = t2.replace(/(PointerCapture)$|Capture$/, "$1")), t2 = t2.toLowerCase() in e2 ? t2.toLowerCase().slice(2) : t2.slice(2), e2.l || (e2.l = {}), e2.l[t2 + s2] = i2, i2 ? r2 ? i2.u = r2.u : (i2.u = Date.now(), e2.addEventListener(t2, s2 ? io : to, s2)) : e2.removeEventListener(t2, s2 ? io : to, s2);
-    else {
-      if (n2) t2 = t2.replace(/xlink(H|:h)/, "h").replace(/sName$/, "s");
-      else if ("width" !== t2 && "height" !== t2 && "href" !== t2 && "list" !== t2 && "form" !== t2 && "tabIndex" !== t2 && "download" !== t2 && "rowSpan" !== t2 && "colSpan" !== t2 && "role" !== t2 && t2 in e2) try {
-        e2[t2] = null == i2 ? "" : i2;
-        break e;
-      } catch (e3) {
-      }
-      "function" == typeof i2 || (null == i2 || false === i2 && "-" !== t2[4] ? e2.removeAttribute(t2) : e2.setAttribute(t2, i2));
-    }
-  }
-  function to(e2) {
-    var t2 = this.l[e2.type + false];
-    if (e2.t) {
-      if (e2.t <= t2.u) return;
-    } else e2.t = Date.now();
-    return t2(xs.event ? xs.event(e2) : e2);
-  }
-  function io(e2) {
-    return this.l[e2.type + true](xs.event ? xs.event(e2) : e2);
-  }
-  function ro(e2, t2, i2, r2, n2, s2, o2, a2, l2, u2) {
-    var c2, d2, h2, p2, _2, v2, g3, f2, m2, y2, b2, w2, S2, k2, E2, x2 = t2.type;
-    if (void 0 !== t2.constructor) return null;
-    128 & i2.__u && (l2 = !!(32 & i2.__u), s2 = [a2 = t2.__e = i2.__e]), (c2 = xs.__b) && c2(t2);
-    e: if ("function" == typeof x2) try {
-      if (f2 = t2.props, m2 = (c2 = x2.contextType) && r2[c2.__c], y2 = c2 ? m2 ? m2.props.value : c2.__ : r2, i2.__c ? g3 = (d2 = t2.__c = i2.__c).__ = d2.__E : ("prototype" in x2 && x2.prototype.render ? t2.__c = d2 = new x2(f2, y2) : (t2.__c = d2 = new zs(f2, y2), d2.constructor = x2, d2.render = lo), m2 && m2.sub(d2), d2.props = f2, d2.state || (d2.state = {}), d2.context = y2, d2.__n = r2, h2 = d2.__d = true, d2.__h = [], d2._sb = []), null == d2.__s && (d2.__s = d2.state), null != x2.getDerivedStateFromProps && (d2.__s == d2.state && (d2.__s = Bs({}, d2.__s)), Bs(d2.__s, x2.getDerivedStateFromProps(f2, d2.__s))), p2 = d2.props, _2 = d2.state, d2.__v = t2, h2) null == x2.getDerivedStateFromProps && null != d2.componentWillMount && d2.componentWillMount(), null != d2.componentDidMount && d2.__h.push(d2.componentDidMount);
-      else {
-        if (null == x2.getDerivedStateFromProps && f2 !== p2 && null != d2.componentWillReceiveProps && d2.componentWillReceiveProps(f2, y2), !d2.__e && (null != d2.shouldComponentUpdate && false === d2.shouldComponentUpdate(f2, d2.__s, y2) || t2.__v === i2.__v)) {
-          for (t2.__v !== i2.__v && (d2.props = f2, d2.state = d2.__s, d2.__d = false), t2.__e = i2.__e, t2.__k = i2.__k, t2.__k.forEach(function(e3) {
-            e3 && (e3.__ = t2);
-          }), b2 = 0; b2 < d2._sb.length; b2++) d2.__h.push(d2._sb[b2]);
-          d2._sb = [], d2.__h.length && o2.push(d2);
-          break e;
-        }
-        null != d2.componentWillUpdate && d2.componentWillUpdate(f2, d2.__s, y2), null != d2.componentDidUpdate && d2.__h.push(function() {
-          d2.componentDidUpdate(p2, _2, v2);
-        });
-      }
-      if (d2.context = y2, d2.props = f2, d2.__P = e2, d2.__e = false, w2 = xs.__r, S2 = 0, "prototype" in x2 && x2.prototype.render) {
-        for (d2.state = d2.__s, d2.__d = false, w2 && w2(t2), c2 = d2.render(d2.props, d2.state, d2.context), k2 = 0; k2 < d2._sb.length; k2++) d2.__h.push(d2._sb[k2]);
-        d2._sb = [];
-      } else do {
-        d2.__d = false, w2 && w2(t2), c2 = d2.render(d2.props, d2.state, d2.context), d2.state = d2.__s;
-      } while (d2.__d && ++S2 < 25);
-      d2.state = d2.__s, null != d2.getChildContext && (r2 = Bs(Bs({}, r2), d2.getChildContext())), h2 || null == d2.getSnapshotBeforeUpdate || (v2 = d2.getSnapshotBeforeUpdate(p2, _2)), Ys(e2, Ns(E2 = null != c2 && c2.type === Us && null == c2.key ? c2.props.children : c2) ? E2 : [E2], t2, i2, r2, n2, s2, o2, a2, l2, u2), d2.base = t2.__e, t2.__u &= -161, d2.__h.length && o2.push(d2), g3 && (d2.__E = d2.__ = null);
-    } catch (e3) {
-      t2.__v = null, l2 || null != s2 ? (t2.__e = a2, t2.__u |= l2 ? 160 : 32, s2[s2.indexOf(a2)] = null) : (t2.__e = i2.__e, t2.__k = i2.__k), xs.__e(e3, t2, i2);
-    }
-    else null == s2 && t2.__v === i2.__v ? (t2.__k = i2.__k, t2.__e = i2.__e) : t2.__e = so(i2.__e, t2, i2, r2, n2, s2, o2, l2, u2);
-    (c2 = xs.diffed) && c2(t2);
-  }
-  function no(e2, t2, i2) {
-    t2.__d = void 0;
-    for (var r2 = 0; r2 < i2.length; r2++) oo(i2[r2], i2[++r2], i2[++r2]);
-    xs.__c && xs.__c(t2, e2), e2.some(function(t3) {
-      try {
-        e2 = t3.__h, t3.__h = [], e2.some(function(e3) {
-          e3.call(t3);
-        });
-      } catch (e3) {
-        xs.__e(e3, t3.__v);
-      }
-    });
-  }
-  function so(e2, t2, i2, r2, n2, s2, o2, a2, l2) {
-    var u2, c2, d2, h2, p2, _2, v2, g3 = i2.props, f2 = t2.props, m2 = t2.type;
-    if ("svg" === m2 && (n2 = true), null != s2) {
-      for (u2 = 0; u2 < s2.length; u2++) if ((p2 = s2[u2]) && "setAttribute" in p2 == !!m2 && (m2 ? p2.localName === m2 : 3 === p2.nodeType)) {
-        e2 = p2, s2[u2] = null;
-        break;
-      }
-    }
-    if (null == e2) {
-      if (null === m2) return document.createTextNode(f2);
-      e2 = n2 ? document.createElementNS("http://www.w3.org/2000/svg", m2) : document.createElement(m2, f2.is && f2), s2 = null, a2 = false;
-    }
-    if (null === m2) g3 === f2 || a2 && e2.data === f2 || (e2.data = f2);
-    else {
-      if (s2 = s2 && Es.call(e2.childNodes), g3 = i2.props || Ls, !a2 && null != s2) for (g3 = {}, u2 = 0; u2 < e2.attributes.length; u2++) g3[(p2 = e2.attributes[u2]).name] = p2.value;
-      for (u2 in g3) p2 = g3[u2], "children" == u2 || ("dangerouslySetInnerHTML" == u2 ? d2 = p2 : "key" === u2 || u2 in f2 || eo(e2, u2, null, p2, n2));
-      for (u2 in f2) p2 = f2[u2], "children" == u2 ? h2 = p2 : "dangerouslySetInnerHTML" == u2 ? c2 = p2 : "value" == u2 ? _2 = p2 : "checked" == u2 ? v2 = p2 : "key" === u2 || a2 && "function" != typeof p2 || g3[u2] === p2 || eo(e2, u2, p2, g3[u2], n2);
-      if (c2) a2 || d2 && (c2.__html === d2.__html || c2.__html === e2.innerHTML) || (e2.innerHTML = c2.__html), t2.__k = [];
-      else if (d2 && (e2.innerHTML = ""), Ys(e2, Ns(h2) ? h2 : [h2], t2, i2, r2, n2 && "foreignObject" !== m2, s2, o2, s2 ? s2[0] : i2.__k && Ws(i2, 0), a2, l2), null != s2) for (u2 = s2.length; u2--; ) null != s2[u2] && Hs(s2[u2]);
-      a2 || (u2 = "value", void 0 !== _2 && (_2 !== e2[u2] || "progress" === m2 && !_2 || "option" === m2 && _2 !== g3[u2]) && eo(e2, u2, _2, g3[u2], false), u2 = "checked", void 0 !== v2 && v2 !== e2[u2] && eo(e2, u2, v2, g3[u2], false));
-    }
-    return e2;
-  }
-  function oo(e2, t2, i2) {
-    try {
-      "function" == typeof e2 ? e2(t2) : e2.current = t2;
-    } catch (e3) {
-      xs.__e(e3, i2);
-    }
-  }
-  function ao(e2, t2, i2) {
-    var r2, n2;
-    if (xs.unmount && xs.unmount(e2), (r2 = e2.ref) && (r2.current && r2.current !== e2.__e || oo(r2, null, t2)), null != (r2 = e2.__c)) {
-      if (r2.componentWillUnmount) try {
-        r2.componentWillUnmount();
-      } catch (e3) {
-        xs.__e(e3, t2);
-      }
-      r2.base = r2.__P = null, e2.__c = void 0;
-    }
-    if (r2 = e2.__k) for (n2 = 0; n2 < r2.length; n2++) r2[n2] && ao(r2[n2], t2, i2 || "function" != typeof e2.type);
-    i2 || null == e2.__e || Hs(e2.__e), e2.__ = e2.__e = e2.__d = void 0;
-  }
-  function lo(e2, t2, i2) {
-    return this.constructor(e2, i2);
-  }
-  Es = Ds.slice, xs = { __e: function(e2, t2, i2, r2) {
-    for (var n2, s2, o2; t2 = t2.__; ) if ((n2 = t2.__c) && !n2.__) try {
-      if ((s2 = n2.constructor) && null != s2.getDerivedStateFromError && (n2.setState(s2.getDerivedStateFromError(e2)), o2 = n2.__d), null != n2.componentDidCatch && (n2.componentDidCatch(e2, r2 || {}), o2 = n2.__d), o2) return n2.__E = n2;
-    } catch (t3) {
-      e2 = t3;
-    }
-    throw e2;
-  } }, Is = 0, zs.prototype.setState = function(e2, t2) {
-    var i2;
-    i2 = null != this.__s && this.__s !== this.state ? this.__s : this.__s = Bs({}, this.state), "function" == typeof e2 && (e2 = e2(Bs({}, i2), this.props)), e2 && Bs(i2, e2), null != e2 && this.__v && (t2 && this._sb.push(t2), Gs(this));
-  }, zs.prototype.forceUpdate = function(e2) {
-    this.__v && (this.__e = true, e2 && this.__h.push(e2), Gs(this));
-  }, zs.prototype.render = Us, Cs = [], Fs = "function" == typeof Promise ? Promise.prototype.then.bind(Promise.resolve()) : setTimeout, Ts = function(e2, t2) {
-    return e2.__v.__b - t2.__v.__b;
-  }, Js.__r = 0, Rs = 0, function(e2) {
-    e2.Popover = "popover", e2.API = "api", e2.Widget = "widget";
-  }($s || ($s = {})), function(e2) {
-    e2.Open = "open", e2.MultipleChoice = "multiple_choice", e2.SingleChoice = "single_choice", e2.Rating = "rating", e2.Link = "link";
-  }(Os || (Os = {})), function(e2) {
-    e2.NextQuestion = "next_question", e2.End = "end", e2.ResponseBased = "response_based", e2.SpecificQuestion = "specific_question";
-  }(Ms || (Ms = {})), function(e2) {
-    e2.Once = "once", e2.Recurring = "recurring", e2.Always = "always";
-  }(As || (As = {}));
-  !function(e2, t2) {
-    var i2 = { __c: t2 = "__cC" + Rs++, __: e2, Consumer: function(e3, t3) {
-      return e3.children(t3);
-    }, Provider: function(e3) {
-      var i3, r2;
-      return this.getChildContext || (i3 = [], (r2 = {})[t2] = this, this.getChildContext = function() {
-        return r2;
-      }, this.shouldComponentUpdate = function(e4) {
-        this.props.value !== e4.value && i3.some(function(e5) {
-          e5.__e = true, Gs(e5);
-        });
-      }, this.sub = function(e4) {
-        i3.push(e4);
-        var t3 = e4.componentWillUnmount;
-        e4.componentWillUnmount = function() {
-          i3.splice(i3.indexOf(e4), 1), t3 && t3.call(e4);
-        };
-      }), e3.children;
-    } };
-    i2.Provider.__ = i2.Consumer.contextType = i2;
-  }({ isPreviewMode: false, previewPageIndex: 0, onPopupSurveyDismissed: () => {
-  }, isPopup: true, onPreviewSubmit: () => {
-  } });
-  var uo = function(e2, t2) {
-    if (!function(e3) {
-      try {
-        new RegExp(e3);
-      } catch (e4) {
-        return false;
-      }
-      return true;
-    }(t2)) return false;
-    try {
-      return new RegExp(t2).test(e2);
-    } catch (e3) {
-      return false;
-    }
-  };
-  class co {
-    constructor() {
-      W(this, "events", {}), this.events = {};
-    }
-    on(e2, t2) {
-      return this.events[e2] || (this.events[e2] = []), this.events[e2].push(t2), () => {
-        this.events[e2] = this.events[e2].filter((e3) => e3 !== t2);
-      };
-    }
-    emit(e2, t2) {
-      for (var i2 of this.events[e2] || []) i2(t2);
-      for (var r2 of this.events["*"] || []) r2(e2, t2);
-    }
-  }
-  class ho {
-    constructor(e2) {
-      W(this, "_debugEventEmitter", new co()), W(this, "checkStep", (e3, t2) => this.checkStepEvent(e3, t2) && this.checkStepUrl(e3, t2) && this.checkStepElement(e3, t2)), W(this, "checkStepEvent", (e3, t2) => null == t2 || !t2.event || (null == e3 ? void 0 : e3.event) === (null == t2 ? void 0 : t2.event)), this.instance = e2, this.actionEvents = /* @__PURE__ */ new Set(), this.actionRegistry = /* @__PURE__ */ new Set();
-    }
-    init() {
-      var e2;
-      if (!F(null === (e2 = this.instance) || void 0 === e2 ? void 0 : e2._addCaptureHook)) {
-        var t2;
-        null === (t2 = this.instance) || void 0 === t2 || t2._addCaptureHook((e3, t3) => {
-          this.on(e3, t3);
-        });
-      }
-    }
-    register(e2) {
-      var t2, i2;
-      if (!F(null === (t2 = this.instance) || void 0 === t2 ? void 0 : t2._addCaptureHook) && (e2.forEach((e3) => {
-        var t3, i3;
-        null === (t3 = this.actionRegistry) || void 0 === t3 || t3.add(e3), null === (i3 = e3.steps) || void 0 === i3 || i3.forEach((e4) => {
-          var t4;
-          null === (t4 = this.actionEvents) || void 0 === t4 || t4.add((null == e4 ? void 0 : e4.event) || "");
-        });
-      }), null !== (i2 = this.instance) && void 0 !== i2 && i2.autocapture)) {
-        var r2, n2 = /* @__PURE__ */ new Set();
-        e2.forEach((e3) => {
-          var t3;
-          null === (t3 = e3.steps) || void 0 === t3 || t3.forEach((e4) => {
-            null != e4 && e4.selector && n2.add(null == e4 ? void 0 : e4.selector);
-          });
-        }), null === (r2 = this.instance) || void 0 === r2 || r2.autocapture.setElementSelectors(n2);
-      }
-    }
-    on(e2, t2) {
-      var i2;
-      null != t2 && 0 != e2.length && (this.actionEvents.has(e2) || this.actionEvents.has(null == t2 ? void 0 : t2.event)) && this.actionRegistry && (null === (i2 = this.actionRegistry) || void 0 === i2 ? void 0 : i2.size) > 0 && this.actionRegistry.forEach((e3) => {
-        this.checkAction(t2, e3) && this._debugEventEmitter.emit("actionCaptured", e3.name);
-      });
-    }
-    _addActionHook(e2) {
-      this.onAction("actionCaptured", (t2) => e2(t2));
-    }
-    checkAction(e2, t2) {
-      if (null == (null == t2 ? void 0 : t2.steps)) return false;
-      for (var i2 of t2.steps) if (this.checkStep(e2, i2)) return true;
-      return false;
-    }
-    onAction(e2, t2) {
-      return this._debugEventEmitter.on(e2, t2);
-    }
-    checkStepUrl(e2, t2) {
-      if (null != t2 && t2.url) {
-        var i2, r2 = null == e2 || null === (i2 = e2.properties) || void 0 === i2 ? void 0 : i2.$current_url;
-        if (!r2 || "string" != typeof r2) return false;
-        if (!ho.matchString(r2, null == t2 ? void 0 : t2.url, (null == t2 ? void 0 : t2.url_matching) || "contains")) return false;
-      }
-      return true;
-    }
-    static matchString(e2, i2, r2) {
-      switch (r2) {
-        case "regex":
-          return !!t$1 && uo(e2, i2);
-        case "exact":
-          return i2 === e2;
-        case "contains":
-          var n2 = ho.escapeStringRegexp(i2).replace(/_/g, ".").replace(/%/g, ".*");
-          return uo(e2, n2);
-        default:
-          return false;
-      }
-    }
-    static escapeStringRegexp(e2) {
-      return e2.replace(/[|\\{}()[\]^$+*?.]/g, "\\$&").replace(/-/g, "\\x2d");
-    }
-    checkStepElement(e2, t2) {
-      if ((null != t2 && t2.href || null != t2 && t2.tag_name || null != t2 && t2.text) && !this.getElementsList(e2).some((e3) => !(null != t2 && t2.href && !ho.matchString(e3.href || "", null == t2 ? void 0 : t2.href, (null == t2 ? void 0 : t2.href_matching) || "exact")) && ((null == t2 || !t2.tag_name || e3.tag_name === (null == t2 ? void 0 : t2.tag_name)) && !(null != t2 && t2.text && !ho.matchString(e3.text || "", null == t2 ? void 0 : t2.text, (null == t2 ? void 0 : t2.text_matching) || "exact") && !ho.matchString(e3.$el_text || "", null == t2 ? void 0 : t2.text, (null == t2 ? void 0 : t2.text_matching) || "exact"))))) return false;
-      if (null != t2 && t2.selector) {
-        var i2, r2 = null == e2 || null === (i2 = e2.properties) || void 0 === i2 ? void 0 : i2.$element_selectors;
-        if (!r2) return false;
-        if (!r2.includes(null == t2 ? void 0 : t2.selector)) return false;
-      }
-      return true;
-    }
-    getElementsList(e2) {
-      return null == (null == e2 ? void 0 : e2.properties.$elements) ? [] : null == e2 ? void 0 : e2.properties.$elements;
-    }
-  }
-  class po {
-    constructor(e2) {
-      this.instance = e2, this.eventToSurveys = /* @__PURE__ */ new Map(), this.actionToSurveys = /* @__PURE__ */ new Map();
-    }
-    register(e2) {
-      var t2;
-      F(null === (t2 = this.instance) || void 0 === t2 ? void 0 : t2._addCaptureHook) || (this.setupEventBasedSurveys(e2), this.setupActionBasedSurveys(e2));
-    }
-    setupActionBasedSurveys(e2) {
-      var t2 = e2.filter((e3) => {
-        var t3, i2, r2, n2;
-        return (null === (t3 = e3.conditions) || void 0 === t3 ? void 0 : t3.actions) && (null === (i2 = e3.conditions) || void 0 === i2 || null === (r2 = i2.actions) || void 0 === r2 || null === (n2 = r2.values) || void 0 === n2 ? void 0 : n2.length) > 0;
-      });
-      if (0 !== t2.length) {
-        if (null == this.actionMatcher) {
-          this.actionMatcher = new ho(this.instance), this.actionMatcher.init();
-          this.actionMatcher._addActionHook((e3) => {
-            this.onAction(e3);
-          });
-        }
-        t2.forEach((e3) => {
-          var t3, i2, r2, n2, s2, o2, a2, l2, u2, c2;
-          e3.conditions && null !== (t3 = e3.conditions) && void 0 !== t3 && t3.actions && null !== (i2 = e3.conditions) && void 0 !== i2 && null !== (r2 = i2.actions) && void 0 !== r2 && r2.values && (null === (n2 = e3.conditions) || void 0 === n2 || null === (s2 = n2.actions) || void 0 === s2 || null === (o2 = s2.values) || void 0 === o2 ? void 0 : o2.length) > 0 && (null === (a2 = this.actionMatcher) || void 0 === a2 || a2.register(e3.conditions.actions.values), null === (l2 = e3.conditions) || void 0 === l2 || null === (u2 = l2.actions) || void 0 === u2 || null === (c2 = u2.values) || void 0 === c2 || c2.forEach((t4) => {
-            if (t4 && t4.name) {
-              var i3 = this.actionToSurveys.get(t4.name);
-              i3 && i3.push(e3.id), this.actionToSurveys.set(t4.name, i3 || [e3.id]);
-            }
-          }));
-        });
-      }
-    }
-    setupEventBasedSurveys(e2) {
-      var t2;
-      if (0 !== e2.filter((e3) => {
-        var t3, i2, r2, n2;
-        return (null === (t3 = e3.conditions) || void 0 === t3 ? void 0 : t3.events) && (null === (i2 = e3.conditions) || void 0 === i2 || null === (r2 = i2.events) || void 0 === r2 || null === (n2 = r2.values) || void 0 === n2 ? void 0 : n2.length) > 0;
-      }).length) {
-        null === (t2 = this.instance) || void 0 === t2 || t2._addCaptureHook((e3, t3) => {
-          this.onEvent(e3, t3);
-        }), e2.forEach((e3) => {
-          var t3, i2, r2;
-          null === (t3 = e3.conditions) || void 0 === t3 || null === (i2 = t3.events) || void 0 === i2 || null === (r2 = i2.values) || void 0 === r2 || r2.forEach((t4) => {
-            if (t4 && t4.name) {
-              var i3 = this.eventToSurveys.get(t4.name);
-              i3 && i3.push(e3.id), this.eventToSurveys.set(t4.name, i3 || [e3.id]);
-            }
-          });
-        });
-      }
-    }
-    onEvent(e2, t2) {
-      var i2, r2, n2 = (null === (i2 = this.instance) || void 0 === i2 || null === (r2 = i2.persistence) || void 0 === r2 ? void 0 : r2.props[Me]) || [];
-      if (po.SURVEY_SHOWN_EVENT_NAME == e2 && t2 && n2.length > 0) {
-        var s2, o2 = null == t2 || null === (s2 = t2.properties) || void 0 === s2 ? void 0 : s2.$survey_id;
-        if (o2) {
-          var a2 = n2.indexOf(o2);
-          a2 >= 0 && (n2.splice(a2, 1), this._updateActivatedSurveys(n2));
-        }
-      } else this.eventToSurveys.has(e2) && this._updateActivatedSurveys(n2.concat(this.eventToSurveys.get(e2) || []));
-    }
-    onAction(e2) {
-      var t2, i2, r2 = (null === (t2 = this.instance) || void 0 === t2 || null === (i2 = t2.persistence) || void 0 === i2 ? void 0 : i2.props[Me]) || [];
-      this.actionToSurveys.has(e2) && this._updateActivatedSurveys(r2.concat(this.actionToSurveys.get(e2) || []));
-    }
-    _updateActivatedSurveys(e2) {
-      var t2, i2;
-      null === (t2 = this.instance) || void 0 === t2 || null === (i2 = t2.persistence) || void 0 === i2 || i2.register({ [Me]: [...new Set(e2)] });
-    }
-    getSurveys() {
-      var e2, t2, i2 = null === (e2 = this.instance) || void 0 === e2 || null === (t2 = e2.persistence) || void 0 === t2 ? void 0 : t2.props[Me];
-      return i2 || [];
-    }
-    getEventToSurveys() {
-      return this.eventToSurveys;
-    }
-    _getActionMatcher() {
-      return this.actionMatcher;
-    }
-  }
-  W(po, "SURVEY_SHOWN_EVENT_NAME", "survey shown");
-  var _o = B("[Surveys]"), vo = { icontains: (e2, t2) => e2.some((e3) => t2.toLowerCase().includes(e3.toLowerCase())), not_icontains: (e2, t2) => e2.every((e3) => !t2.toLowerCase().includes(e3.toLowerCase())), regex: (e2, t2) => e2.some((e3) => uo(t2, e3)), not_regex: (e2, t2) => e2.every((e3) => !uo(t2, e3)), exact: (e2, t2) => e2.some((e3) => t2 === e3), is_not: (e2, t2) => e2.every((e3) => t2 !== e3) };
-  function go(e2) {
-    return null != e2 ? e2 : "icontains";
-  }
-  class fo {
-    constructor(e2) {
-      W(this, "_isFetchingSurveys", false), W(this, "_isInitializingSurveys", false), W(this, "_surveyCallbacks", []), this.instance = e2, this._surveyEventReceiver = null;
-    }
-    onRemoteConfig(e2) {
-      var t2 = e2.surveys;
-      if (O(t2)) return _o.warn("Decide not loaded yet. Not loading surveys.");
-      var i2 = x(t2);
-      this._hasSurveys = i2 ? t2.length > 0 : t2, _o.info("decide response received, hasSurveys: ".concat(this._hasSurveys)), this._hasSurveys && this.loadIfEnabled();
-    }
-    reset() {
-      localStorage.removeItem("lastSeenSurveyDate");
-      var e2 = (() => {
-        for (var e3 = [], t2 = 0; t2 < localStorage.length; t2++) {
-          var i2 = localStorage.key(t2);
-          null != i2 && i2.startsWith("seenSurvey_") && e3.push(i2);
-        }
-        return e3;
-      })();
-      e2.forEach((e3) => localStorage.removeItem(e3));
-    }
-    loadIfEnabled() {
-      if (!this._surveyManager) if (this._isInitializingSurveys) _o.info("Already initializing surveys, skipping...");
-      else if (this.instance.config.disable_surveys) _o.info("Disabled. Not loading surveys.");
-      else {
-        var e2 = null == p ? void 0 : p.__PosthogExtensions__;
-        if (e2) if (this._hasSurveys) {
-          this._isInitializingSurveys = true;
-          try {
-            var t2 = e2.generateSurveys;
-            if (t2) this._surveyManager = t2(this.instance), this._isInitializingSurveys = false, this._surveyEventReceiver = new po(this.instance), _o.info("Surveys loaded successfully"), this._notifySurveyCallbacks({ isLoaded: true });
-            else {
-              var i2 = e2.loadExternalDependency;
-              if (i2) i2(this.instance, "surveys", (t3) => {
-                if (t3 || !e2.generateSurveys) return _o.error("Could not load surveys script", t3), void (this._isInitializingSurveys = false);
-                this._surveyManager = e2.generateSurveys(this.instance), this._isInitializingSurveys = false, this._surveyEventReceiver = new po(this.instance), _o.info("Surveys loaded successfully"), this._notifySurveyCallbacks({ isLoaded: true });
-              });
-              else {
-                var r2 = "PostHog loadExternalDependency extension not found. Cannot load remote config.";
-                _o.error(r2), this._isInitializingSurveys = false, this._notifySurveyCallbacks({ isLoaded: false, error: r2 });
-              }
-            }
-          } catch (e3) {
-            throw _o.error("Error initializing surveys", e3), this._isInitializingSurveys = false, this._notifySurveyCallbacks({ isLoaded: false, error: "Error initializing surveys" }), e3;
-          }
-        } else _o.info("No surveys to load.");
-        else _o.error("PostHog Extensions not found.");
-      }
-    }
-    onSurveysLoaded(e2) {
-      return this._surveyCallbacks.push(e2), this._surveyManager && this._notifySurveyCallbacks({ isLoaded: true }), () => {
-        this._surveyCallbacks = this._surveyCallbacks.filter((t2) => t2 !== e2);
-      };
-    }
-    getSurveys(e2) {
-      var t2 = arguments.length > 1 && void 0 !== arguments[1] && arguments[1];
-      if (this.instance.config.disable_surveys) return _o.info("Disabled. Not loading surveys."), e2([]);
-      var i2 = this.instance.get_property(Oe);
-      if (i2 && !t2) return e2(i2, { isLoaded: true });
-      if (this._isFetchingSurveys) return e2([], { isLoaded: false, error: "Surveys are already being loaded" });
-      try {
-        this._isFetchingSurveys = true, this.instance._send_request({ url: this.instance.requestRouter.endpointFor("api", "/api/surveys/?token=".concat(this.instance.config.token)), method: "GET", timeout: this.instance.config.surveys_request_timeout_ms, callback: (t3) => {
-          var i3;
-          this._isFetchingSurveys = false;
-          var r2 = t3.statusCode;
-          if (200 !== r2 || !t3.json) {
-            var n2 = "Surveys API could not be loaded, status: ".concat(r2);
-            return _o.error(n2), e2([], { isLoaded: false, error: n2 });
-          }
-          var s2, o2 = t3.json.surveys || [], a2 = o2.filter((e3) => {
-            var t4, i4, r3, n3, s3, o3, a3, l2, u2, c2, d2, h2;
-            return (null === (t4 = e3.conditions) || void 0 === t4 ? void 0 : t4.events) && (null === (i4 = e3.conditions) || void 0 === i4 || null === (r3 = i4.events) || void 0 === r3 ? void 0 : r3.values) && (null === (n3 = e3.conditions) || void 0 === n3 || null === (s3 = n3.events) || void 0 === s3 || null === (o3 = s3.values) || void 0 === o3 ? void 0 : o3.length) > 0 || (null === (a3 = e3.conditions) || void 0 === a3 ? void 0 : a3.actions) && (null === (l2 = e3.conditions) || void 0 === l2 || null === (u2 = l2.actions) || void 0 === u2 ? void 0 : u2.values) && (null === (c2 = e3.conditions) || void 0 === c2 || null === (d2 = c2.actions) || void 0 === d2 || null === (h2 = d2.values) || void 0 === h2 ? void 0 : h2.length) > 0;
-          });
-          a2.length > 0 && (null === (s2 = this._surveyEventReceiver) || void 0 === s2 || s2.register(a2));
-          return null === (i3 = this.instance.persistence) || void 0 === i3 || i3.register({ [Oe]: o2 }), e2(o2, { isLoaded: true });
-        } });
-      } catch (e3) {
-        throw this._isFetchingSurveys = false, e3;
-      }
-    }
-    _notifySurveyCallbacks(e2) {
-      for (var t2 of this._surveyCallbacks) try {
-        e2.isLoaded ? this.getSurveys(t2) : t2([], e2);
-      } catch (e3) {
-        _o.error("Error in survey callback", e3);
-      }
-    }
-    isSurveyFeatureFlagEnabled(e2) {
-      return !e2 || this.instance.featureFlags.isFeatureEnabled(e2);
-    }
-    getActiveMatchingSurveys(e2) {
-      var i2 = arguments.length > 1 && void 0 !== arguments[1] && arguments[1];
-      this.getSurveys((i3) => {
-        var r2, n2 = i3.filter((e3) => !(!e3.start_date || e3.end_date)).filter((e3) => {
-          var i4;
-          if (!e3.conditions) return true;
-          var r3 = function(e4) {
-            var i5, r4, n4;
-            if (null === (i5 = e4.conditions) || void 0 === i5 || !i5.url) return true;
-            var s4 = null == t$1 || null === (r4 = t$1.location) || void 0 === r4 ? void 0 : r4.href;
-            if (!s4) return false;
-            var o3 = [e4.conditions.url];
-            return vo[go(null === (n4 = e4.conditions) || void 0 === n4 ? void 0 : n4.urlMatchType)](o3, s4);
-          }(e3), n3 = null === (i4 = e3.conditions) || void 0 === i4 || !i4.selector || (null == a$1 ? void 0 : a$1.querySelector(e3.conditions.selector)), s3 = function(e4) {
-            var t2, i5, r4;
-            if (null === (t2 = e4.conditions) || void 0 === t2 || !t2.deviceTypes || 0 === (null === (i5 = e4.conditions) || void 0 === i5 ? void 0 : i5.deviceTypes.length)) return true;
-            if (!h) return false;
-            var n4 = hs.deviceType(h);
-            return vo[go(null === (r4 = e4.conditions) || void 0 === r4 ? void 0 : r4.deviceTypesMatchType)](e4.conditions.deviceTypes, n4);
-          }(e3);
-          return r3 && n3 && s3;
-        }), s2 = null === (r2 = this._surveyEventReceiver) || void 0 === r2 ? void 0 : r2.getSurveys(), o2 = n2.filter((e3) => {
-          var t2, i4, r3, n3, o3, a2, l2, u2, c2;
-          if (!(e3.linked_flag_key || e3.targeting_flag_key || e3.internal_targeting_flag_key || null !== (t2 = e3.feature_flag_keys) && void 0 !== t2 && t2.length)) return true;
-          var d2 = this.isSurveyFeatureFlagEnabled(e3.linked_flag_key), h2 = this.isSurveyFeatureFlagEnabled(e3.targeting_flag_key), p2 = (null !== (i4 = null === (r3 = e3.conditions) || void 0 === r3 || null === (n3 = r3.events) || void 0 === n3 || null === (o3 = n3.values) || void 0 === o3 ? void 0 : o3.length) && void 0 !== i4 ? i4 : 0) > 0, _2 = (null !== (a2 = null === (l2 = e3.conditions) || void 0 === l2 || null === (u2 = l2.actions) || void 0 === u2 || null === (c2 = u2.values) || void 0 === c2 ? void 0 : c2.length) && void 0 !== a2 ? a2 : 0) > 0, v2 = !p2 && !_2 || (null == s2 ? void 0 : s2.includes(e3.id)), g3 = this._canActivateRepeatedly(e3) || this.isSurveyFeatureFlagEnabled(e3.internal_targeting_flag_key), f2 = this.checkFlags(e3);
-          return d2 && h2 && g3 && v2 && f2;
-        });
-        return e2(o2);
-      }, i2);
-    }
-    checkFlags(e2) {
-      var t2;
-      return null === (t2 = e2.feature_flag_keys) || void 0 === t2 || !t2.length || e2.feature_flag_keys.every((e3) => {
-        var { key: t3, value: i2 } = e3;
-        return !t3 || !i2 || this.instance.featureFlags.isFeatureEnabled(i2);
-      });
-    }
-    _canActivateRepeatedly(e2) {
-      var t2;
-      return O(null === (t2 = p.__PosthogExtensions__) || void 0 === t2 ? void 0 : t2.canActivateRepeatedly) ? (_o.warn("init was not called"), false) : p.__PosthogExtensions__.canActivateRepeatedly(e2);
-    }
-    canRenderSurvey(e2) {
-      O(this._surveyManager) ? _o.warn("init was not called") : this.getSurveys((t2) => {
-        var i2 = t2.filter((t3) => t3.id === e2)[0];
-        this._surveyManager.canRenderSurvey(i2);
-      });
-    }
-    renderSurvey(e2, t2) {
-      O(this._surveyManager) ? _o.warn("init was not called") : this.getSurveys((i2) => {
-        var r2 = i2.filter((t3) => t3.id === e2)[0];
-        this._surveyManager.renderSurvey(r2, null == a$1 ? void 0 : a$1.querySelector(t2));
-      });
-    }
-  }
-  var mo = B("[RateLimiter]");
-  class yo {
-    constructor(e2) {
-      var t2, i2;
-      W(this, "serverLimits", {}), W(this, "lastEventRateLimited", false), W(this, "checkForLimiting", (e3) => {
-        var t3 = e3.text;
-        if (t3 && t3.length) try {
-          (JSON.parse(t3).quota_limited || []).forEach((e4) => {
-            mo.info("".concat(e4 || "events", " is quota limited.")), this.serverLimits[e4] = (/* @__PURE__ */ new Date()).getTime() + 6e4;
-          });
-        } catch (e4) {
-          return void mo.warn('could not rate limit - continuing. Error: "'.concat(null == e4 ? void 0 : e4.message, '"'), { text: t3 });
-        }
-      }), this.instance = e2, this.captureEventsPerSecond = (null === (t2 = e2.config.rate_limiting) || void 0 === t2 ? void 0 : t2.events_per_second) || 10, this.captureEventsBurstLimit = Math.max((null === (i2 = e2.config.rate_limiting) || void 0 === i2 ? void 0 : i2.events_burst_limit) || 10 * this.captureEventsPerSecond, this.captureEventsPerSecond), this.lastEventRateLimited = this.clientRateLimitContext(true).isRateLimited;
-    }
-    clientRateLimitContext() {
-      var e2, t2, i2, r2 = arguments.length > 0 && void 0 !== arguments[0] && arguments[0], n2 = (/* @__PURE__ */ new Date()).getTime(), s2 = null !== (e2 = null === (t2 = this.instance.persistence) || void 0 === t2 ? void 0 : t2.get_property(qe)) && void 0 !== e2 ? e2 : { tokens: this.captureEventsBurstLimit, last: n2 };
-      s2.tokens += (n2 - s2.last) / 1e3 * this.captureEventsPerSecond, s2.last = n2, s2.tokens > this.captureEventsBurstLimit && (s2.tokens = this.captureEventsBurstLimit);
-      var o2 = s2.tokens < 1;
-      return o2 || r2 || (s2.tokens = Math.max(0, s2.tokens - 1)), !o2 || this.lastEventRateLimited || r2 || this.instance.capture("$$client_ingestion_warning", { $$client_ingestion_warning_message: "posthog-js client rate limited. Config is set to ".concat(this.captureEventsPerSecond, " events per second and ").concat(this.captureEventsBurstLimit, " events burst limit.") }, { skip_client_rate_limiting: true }), this.lastEventRateLimited = o2, null === (i2 = this.instance.persistence) || void 0 === i2 || i2.set_property(qe, s2), { isRateLimited: o2, remainingTokens: s2.tokens };
-    }
-    isServerRateLimited(e2) {
-      var t2 = this.serverLimits[e2 || "events"] || false;
-      return false !== t2 && (/* @__PURE__ */ new Date()).getTime() < t2;
-    }
-  }
-  var bo = B("[RemoteConfig]");
-  class wo {
-    constructor(e2) {
-      this.instance = e2;
-    }
-    get remoteConfig() {
-      var e2, t2;
-      return null === (e2 = p._POSTHOG_REMOTE_CONFIG) || void 0 === e2 || null === (t2 = e2[this.instance.config.token]) || void 0 === t2 ? void 0 : t2.config;
-    }
-    _loadRemoteConfigJs(e2) {
-      var t2, i2, r2;
-      null !== (t2 = p.__PosthogExtensions__) && void 0 !== t2 && t2.loadExternalDependency ? null === (i2 = p.__PosthogExtensions__) || void 0 === i2 || null === (r2 = i2.loadExternalDependency) || void 0 === r2 || r2.call(i2, this.instance, "remote-config", () => e2(this.remoteConfig)) : (bo.error("PostHog Extensions not found. Cannot load remote config."), e2());
-    }
-    _loadRemoteConfigJSON(e2) {
-      this.instance._send_request({ method: "GET", url: this.instance.requestRouter.endpointFor("assets", "/array/".concat(this.instance.config.token, "/config")), callback: (t2) => {
-        e2(t2.json);
-      } });
-    }
-    load() {
-      try {
-        if (this.remoteConfig) return bo.info("Using preloaded remote config", this.remoteConfig), void this.onRemoteConfig(this.remoteConfig);
-        if (this.instance.config.advanced_disable_decide) return void bo.warn("Remote config is disabled. Falling back to local config.");
-        this._loadRemoteConfigJs((e2) => {
-          if (!e2) return bo.info("No config found after loading remote JS config. Falling back to JSON."), void this._loadRemoteConfigJSON((e3) => {
-            this.onRemoteConfig(e3);
-          });
-          this.onRemoteConfig(e2);
-        });
-      } catch (e2) {
-        bo.error("Error loading remote config", e2);
-      }
-    }
-    onRemoteConfig(e2) {
-      e2 ? this.instance.config.__preview_remote_config ? (this.instance._onRemoteConfig(e2), false !== e2.hasFeatureFlags && this.instance.featureFlags.ensureFlagsLoaded()) : bo.info("__preview_remote_config is disabled. Logging config instead", e2) : bo.error("Failed to fetch remote config from PostHog.");
-    }
-  }
-  var So = function(e2) {
-    var t2, i2, r2, n2, s2 = "";
-    for (t2 = i2 = 0, r2 = (e2 = (e2 + "").replace(/\r\n/g, "\n").replace(/\r/g, "\n")).length, n2 = 0; n2 < r2; n2++) {
-      var o2 = e2.charCodeAt(n2), a2 = null;
-      o2 < 128 ? i2++ : a2 = o2 > 127 && o2 < 2048 ? String.fromCharCode(o2 >> 6 | 192, 63 & o2 | 128) : String.fromCharCode(o2 >> 12 | 224, o2 >> 6 & 63 | 128, 63 & o2 | 128), $(a2) || (i2 > t2 && (s2 += e2.substring(t2, i2)), s2 += a2, t2 = i2 = n2 + 1);
-    }
-    return i2 > t2 && (s2 += e2.substring(t2, e2.length)), s2;
-  }, ko = !!c || !!u, Eo = "text/plain", xo = (e2, t2) => {
-    var [i2, r2] = e2.split("?"), n2 = z({}, t2);
-    null == r2 || r2.split("&").forEach((e3) => {
-      var [t3] = e3.split("=");
-      delete n2[t3];
-    });
-    var s2 = kt(n2);
-    return s2 = s2 ? (r2 ? r2 + "&" : "") + s2 : r2, "".concat(i2, "?").concat(s2);
-  }, Io = (e2, t2) => JSON.stringify(e2, (e3, t3) => "bigint" == typeof t3 ? t3.toString() : t3, t2), Co = (t2) => {
-    var { data: i2, compression: r2 } = t2;
-    if (i2) {
-      if (r2 === e$1.GZipJS) {
-        var n2 = $r(Or(Io(i2)), { mtime: 0 }), s2 = new Blob([n2], { type: Eo });
-        return { contentType: Eo, body: s2, estimatedSize: s2.size };
-      }
-      if (r2 === e$1.Base64) {
-        var o2 = function(e2) {
-          var t3, i3, r3, n3, s3, o3 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=", a3 = 0, l3 = 0, u2 = "", c2 = [];
-          if (!e2) return e2;
-          e2 = So(e2);
-          do {
-            t3 = (s3 = e2.charCodeAt(a3++) << 16 | e2.charCodeAt(a3++) << 8 | e2.charCodeAt(a3++)) >> 18 & 63, i3 = s3 >> 12 & 63, r3 = s3 >> 6 & 63, n3 = 63 & s3, c2[l3++] = o3.charAt(t3) + o3.charAt(i3) + o3.charAt(r3) + o3.charAt(n3);
-          } while (a3 < e2.length);
-          switch (u2 = c2.join(""), e2.length % 3) {
-            case 1:
-              u2 = u2.slice(0, -2) + "==";
-              break;
-            case 2:
-              u2 = u2.slice(0, -1) + "=";
-          }
-          return u2;
-        }(Io(i2)), a2 = ((e2) => "data=" + encodeURIComponent("string" == typeof e2 ? e2 : Io(e2)))(o2);
-        return { contentType: "application/x-www-form-urlencoded", body: a2, estimatedSize: new Blob([a2]).size };
-      }
-      var l2 = Io(i2);
-      return { contentType: "application/json", body: l2, estimatedSize: new Blob([l2]).size };
-    }
-  }, Po = [];
-  u && Po.push({ transport: "fetch", method: (e2) => {
-    var t2, i2, { contentType: r2, body: n2, estimatedSize: s2 } = null !== (t2 = Co(e2)) && void 0 !== t2 ? t2 : {}, o2 = new Headers();
-    Y(e2.headers, function(e3, t3) {
-      o2.append(t3, e3);
-    }), r2 && o2.append("Content-Type", r2);
-    var a2 = e2.url, l2 = null;
-    if (d) {
-      var c2 = new d();
-      l2 = { signal: c2.signal, timeout: setTimeout(() => c2.abort(), e2.timeout) };
-    }
-    u(a2, z({ method: (null == e2 ? void 0 : e2.method) || "GET", headers: o2, keepalive: "POST" === e2.method && (s2 || 0) < 52428.8, body: n2, signal: null === (i2 = l2) || void 0 === i2 ? void 0 : i2.signal }, e2.fetchOptions)).then((t3) => t3.text().then((i3) => {
-      var r3, n3 = { statusCode: t3.status, text: i3 };
-      if (200 === t3.status) try {
-        n3.json = JSON.parse(i3);
-      } catch (e3) {
-        N.error(e3);
-      }
-      null === (r3 = e2.callback) || void 0 === r3 || r3.call(e2, n3);
-    })).catch((t3) => {
-      var i3;
-      N.error(t3), null === (i3 = e2.callback) || void 0 === i3 || i3.call(e2, { statusCode: 0, text: t3 });
-    }).finally(() => l2 ? clearTimeout(l2.timeout) : null);
-  } }), c && Po.push({ transport: "XHR", method: (e2) => {
-    var t2, i2 = new c();
-    i2.open(e2.method || "GET", e2.url, true);
-    var { contentType: r2, body: n2 } = null !== (t2 = Co(e2)) && void 0 !== t2 ? t2 : {};
-    Y(e2.headers, function(e3, t3) {
-      i2.setRequestHeader(t3, e3);
-    }), r2 && i2.setRequestHeader("Content-Type", r2), e2.timeout && (i2.timeout = e2.timeout), i2.withCredentials = true, i2.onreadystatechange = () => {
-      if (4 === i2.readyState) {
-        var t3, r3 = { statusCode: i2.status, text: i2.responseText };
-        if (200 === i2.status) try {
-          r3.json = JSON.parse(i2.responseText);
-        } catch (e3) {
-        }
-        null === (t3 = e2.callback) || void 0 === t3 || t3.call(e2, r3);
-      }
-    }, i2.send(n2);
-  } }), null != o && o.sendBeacon && Po.push({ transport: "sendBeacon", method: (e2) => {
-    var t2 = xo(e2.url, { beacon: "1" });
-    try {
-      var i2, { contentType: r2, body: n2 } = null !== (i2 = Co(e2)) && void 0 !== i2 ? i2 : {}, s2 = "string" == typeof n2 ? new Blob([n2], { type: r2 }) : n2;
-      o.sendBeacon(t2, s2);
-    } catch (e3) {
-    }
-  } });
-  var Fo = 3e3;
-  class To {
-    constructor(e2, t2) {
-      W(this, "isPaused", true), W(this, "queue", []), this.flushTimeoutMs = Ji((null == t2 ? void 0 : t2.flush_interval_ms) || Fo, 250, 5e3, "flush interval", Fo), this.sendRequest = e2;
-    }
-    enqueue(e2) {
-      this.queue.push(e2), this.flushTimeout || this.setFlushTimeout();
-    }
-    unload() {
-      this.clearFlushTimeout();
-      var e2 = this.queue.length > 0 ? this.formatQueue() : {}, t2 = Object.values(e2), i2 = [...t2.filter((e3) => 0 === e3.url.indexOf("/e")), ...t2.filter((e3) => 0 !== e3.url.indexOf("/e"))];
-      i2.map((e3) => {
-        this.sendRequest(z(z({}, e3), {}, { transport: "sendBeacon" }));
-      });
-    }
-    enable() {
-      this.isPaused = false, this.setFlushTimeout();
-    }
-    setFlushTimeout() {
-      var e2 = this;
-      this.isPaused || (this.flushTimeout = setTimeout(() => {
-        if (this.clearFlushTimeout(), this.queue.length > 0) {
-          var t2 = this.formatQueue(), i2 = function(i3) {
-            var r3 = t2[i3], n2 = (/* @__PURE__ */ new Date()).getTime();
-            r3.data && x(r3.data) && Y(r3.data, (e3) => {
-              e3.offset = Math.abs(e3.timestamp - n2), delete e3.timestamp;
-            }), e2.sendRequest(r3);
-          };
-          for (var r2 in t2) i2(r2);
-        }
-      }, this.flushTimeoutMs));
-    }
-    clearFlushTimeout() {
-      clearTimeout(this.flushTimeout), this.flushTimeout = void 0;
-    }
-    formatQueue() {
-      var e2 = {};
-      return Y(this.queue, (t2) => {
-        var i2, r2 = t2, n2 = (r2 ? r2.batchKey : null) || r2.url;
-        F(e2[n2]) && (e2[n2] = z(z({}, r2), {}, { data: [] })), null === (i2 = e2[n2].data) || void 0 === i2 || i2.push(r2.data);
-      }), this.queue = [], e2;
-    }
-  }
-  var Ro = ["retriesPerformedSoFar"];
-  class $o {
-    constructor(e2) {
-      W(this, "isPolling", false), W(this, "pollIntervalMs", 3e3), W(this, "queue", []), this.instance = e2, this.queue = [], this.areWeOnline = true, !F(t$1) && "onLine" in t$1.navigator && (this.areWeOnline = t$1.navigator.onLine, oe(t$1, "online", () => {
-        this.areWeOnline = true, this.flush();
-      }), oe(t$1, "offline", () => {
-        this.areWeOnline = false;
-      }));
-    }
-    retriableRequest(e2) {
-      var { retriesPerformedSoFar: t2 } = e2, i2 = V(e2, Ro);
-      M(t2) && t2 > 0 && (i2.url = xo(i2.url, { retry_count: t2 })), this.instance._send_request(z(z({}, i2), {}, { callback: (e3) => {
-        var r2;
-        200 !== e3.statusCode && (e3.statusCode < 400 || e3.statusCode >= 500) && (null != t2 ? t2 : 0) < 10 ? this.enqueue(z({ retriesPerformedSoFar: t2 }, i2)) : null === (r2 = i2.callback) || void 0 === r2 || r2.call(i2, e3);
-      } }));
-    }
-    enqueue(e2) {
-      var t2 = e2.retriesPerformedSoFar || 0;
-      e2.retriesPerformedSoFar = t2 + 1;
-      var i2 = function(e3) {
-        var t3 = 3e3 * Math.pow(2, e3), i3 = t3 / 2, r3 = Math.min(18e5, t3), n3 = (Math.random() - 0.5) * (r3 - i3);
-        return Math.ceil(r3 + n3);
-      }(t2), r2 = Date.now() + i2;
-      this.queue.push({ retryAt: r2, requestOptions: e2 });
-      var n2 = "Enqueued failed request for retry in ".concat(i2);
-      navigator.onLine || (n2 += " (Browser is offline)"), N.warn(n2), this.isPolling || (this.isPolling = true, this.poll());
-    }
-    poll() {
-      this.poller && clearTimeout(this.poller), this.poller = setTimeout(() => {
-        this.areWeOnline && this.queue.length > 0 && this.flush(), this.poll();
-      }, this.pollIntervalMs);
-    }
-    flush() {
-      var e2 = Date.now(), t2 = [], i2 = this.queue.filter((i3) => i3.retryAt < e2 || (t2.push(i3), false));
-      if (this.queue = t2, i2.length > 0) for (var { requestOptions: r2 } of i2) this.retriableRequest(r2);
-    }
-    unload() {
-      for (var { requestOptions: e2 } of (this.poller && (clearTimeout(this.poller), this.poller = void 0), this.queue)) try {
-        this.instance._send_request(z(z({}, e2), {}, { transport: "sendBeacon" }));
-      } catch (e3) {
-        N.error(e3);
-      }
-      this.queue = [];
-    }
-  }
-  class Oo {
-    constructor(e2) {
-      W(this, "_updateScrollData", () => {
-        var e3, t2, i2, r2;
-        this.context || (this.context = {});
-        var n2 = this.scrollElement(), s2 = this.scrollY(), o2 = n2 ? Math.max(0, n2.scrollHeight - n2.clientHeight) : 0, a2 = s2 + ((null == n2 ? void 0 : n2.clientHeight) || 0), l2 = (null == n2 ? void 0 : n2.scrollHeight) || 0;
-        this.context.lastScrollY = Math.ceil(s2), this.context.maxScrollY = Math.max(s2, null !== (e3 = this.context.maxScrollY) && void 0 !== e3 ? e3 : 0), this.context.maxScrollHeight = Math.max(o2, null !== (t2 = this.context.maxScrollHeight) && void 0 !== t2 ? t2 : 0), this.context.lastContentY = a2, this.context.maxContentY = Math.max(a2, null !== (i2 = this.context.maxContentY) && void 0 !== i2 ? i2 : 0), this.context.maxContentHeight = Math.max(l2, null !== (r2 = this.context.maxContentHeight) && void 0 !== r2 ? r2 : 0);
-      }), this.instance = e2;
-    }
-    getContext() {
-      return this.context;
-    }
-    resetContext() {
-      var e2 = this.context;
-      return setTimeout(this._updateScrollData, 0), e2;
-    }
-    startMeasuringScrollPosition() {
-      oe(t$1, "scroll", this._updateScrollData, { capture: true }), oe(t$1, "scrollend", this._updateScrollData, { capture: true }), oe(t$1, "resize", this._updateScrollData);
-    }
-    scrollElement() {
-      if (!this.instance.config.scroll_root_selector) return null == t$1 ? void 0 : t$1.document.documentElement;
-      var e2 = x(this.instance.config.scroll_root_selector) ? this.instance.config.scroll_root_selector : [this.instance.config.scroll_root_selector];
-      for (var i2 of e2) {
-        var r2 = null == t$1 ? void 0 : t$1.document.querySelector(i2);
-        if (r2) return r2;
-      }
-    }
-    scrollY() {
-      if (this.instance.config.scroll_root_selector) {
-        var e2 = this.scrollElement();
-        return e2 && e2.scrollTop || 0;
-      }
-      return t$1 && (t$1.scrollY || t$1.pageYOffset || t$1.document.documentElement.scrollTop) || 0;
-    }
-    scrollX() {
-      if (this.instance.config.scroll_root_selector) {
-        var e2 = this.scrollElement();
-        return e2 && e2.scrollLeft || 0;
-      }
-      return t$1 && (t$1.scrollX || t$1.pageXOffset || t$1.document.documentElement.scrollLeft) || 0;
-    }
-  }
-  var Mo = (e2) => hs.personInfo({ maskPersonalDataProperties: null == e2 ? void 0 : e2.config.mask_personal_data_properties, customPersonalDataProperties: null == e2 ? void 0 : e2.config.custom_personal_data_properties });
-  class Ao {
-    constructor(e2, t2, i2, r2) {
-      W(this, "_onSessionIdCallback", (e3) => {
-        var t3 = this._getStored();
-        if (!t3 || t3.sessionId !== e3) {
-          var i3 = { sessionId: e3, props: this._sessionSourceParamGenerator(this.instance) };
-          this._persistence.register({ [De]: i3 });
-        }
-      }), this.instance = e2, this._sessionIdManager = t2, this._persistence = i2, this._sessionSourceParamGenerator = r2 || Mo, this._sessionIdManager.onSessionId(this._onSessionIdCallback);
-    }
-    _getStored() {
-      return this._persistence.props[De];
-    }
-    getSetOnceProps() {
-      var e2, t2 = null === (e2 = this._getStored()) || void 0 === e2 ? void 0 : e2.props;
-      return t2 ? "r" in t2 ? hs.personPropsFromInfo(t2) : { $referring_domain: t2.referringDomain, $pathname: t2.initialPathName, utm_source: t2.utm_source, utm_campaign: t2.utm_campaign, utm_medium: t2.utm_medium, utm_content: t2.utm_content, utm_term: t2.utm_term } : {};
-    }
-    getSessionProps() {
-      var e2 = {};
-      return Y(te(this.getSetOnceProps()), (t2, i2) => {
-        "$current_url" === i2 && (i2 = "url"), e2["$session_entry_".concat(b(i2))] = t2;
-      }), e2;
-    }
-  }
-  var Lo = B("[SessionId]");
-  class Do {
-    constructor(e2, t2, i2) {
-      var r2;
-      if (W(this, "_sessionIdChangedHandlers", []), !e2.persistence) throw new Error("SessionIdManager requires a PostHogPersistence instance");
-      if (e2.config.__preview_experimental_cookieless_mode) throw new Error("SessionIdManager cannot be used with __preview_experimental_cookieless_mode");
-      this.config = e2.config, this.persistence = e2.persistence, this._windowId = void 0, this._sessionId = void 0, this._sessionStartTimestamp = null, this._sessionActivityTimestamp = null, this._sessionIdGenerator = t2 || Nt, this._windowIdGenerator = i2 || Nt;
-      var n2 = this.config.persistence_name || this.config.token, s2 = this.config.session_idle_timeout_seconds || 1800;
-      if (this._sessionTimeoutMs = 1e3 * Ji(s2, 60, 36e3, "session_idle_timeout_seconds", 1800), e2.register({ $configured_session_timeout_ms: this._sessionTimeoutMs }), this.resetIdleTimer(), this._window_id_storage_key = "ph_" + n2 + "_window_id", this._primary_window_exists_storage_key = "ph_" + n2 + "_primary_window_exists", this._canUseSessionStorage()) {
-        var o2 = ei.parse(this._window_id_storage_key), a2 = ei.parse(this._primary_window_exists_storage_key);
-        o2 && !a2 ? this._windowId = o2 : ei.remove(this._window_id_storage_key), ei.set(this._primary_window_exists_storage_key, true);
-      }
-      if (null !== (r2 = this.config.bootstrap) && void 0 !== r2 && r2.sessionID) try {
-        var l2 = ((e3) => {
-          var t3 = e3.replace(/-/g, "");
-          if (32 !== t3.length) throw new Error("Not a valid UUID");
-          if ("7" !== t3[12]) throw new Error("Not a UUIDv7");
-          return parseInt(t3.substring(0, 12), 16);
-        })(this.config.bootstrap.sessionID);
-        this._setSessionId(this.config.bootstrap.sessionID, (/* @__PURE__ */ new Date()).getTime(), l2);
-      } catch (e3) {
-        Lo.error("Invalid sessionID in bootstrap", e3);
-      }
-      this._listenToReloadWindow();
-    }
-    get sessionTimeoutMs() {
-      return this._sessionTimeoutMs;
-    }
-    onSessionId(e2) {
-      return F(this._sessionIdChangedHandlers) && (this._sessionIdChangedHandlers = []), this._sessionIdChangedHandlers.push(e2), this._sessionId && e2(this._sessionId, this._windowId), () => {
-        this._sessionIdChangedHandlers = this._sessionIdChangedHandlers.filter((t2) => t2 !== e2);
-      };
-    }
-    _canUseSessionStorage() {
-      return "memory" !== this.config.persistence && !this.persistence.disabled && ei.is_supported();
-    }
-    _setWindowId(e2) {
-      e2 !== this._windowId && (this._windowId = e2, this._canUseSessionStorage() && ei.set(this._window_id_storage_key, e2));
-    }
-    _getWindowId() {
-      return this._windowId ? this._windowId : this._canUseSessionStorage() ? ei.parse(this._window_id_storage_key) : null;
-    }
-    _setSessionId(e2, t2, i2) {
-      e2 === this._sessionId && t2 === this._sessionActivityTimestamp && i2 === this._sessionStartTimestamp || (this._sessionStartTimestamp = i2, this._sessionActivityTimestamp = t2, this._sessionId = e2, this.persistence.register({ [Ee]: [t2, e2, i2] }));
-    }
-    _getSessionId() {
-      if (this._sessionId && this._sessionActivityTimestamp && this._sessionStartTimestamp) return [this._sessionActivityTimestamp, this._sessionId, this._sessionStartTimestamp];
-      var e2 = this.persistence.props[Ee];
-      return x(e2) && 2 === e2.length && e2.push(e2[0]), e2 || [0, null, 0];
-    }
-    resetSessionId() {
-      this._setSessionId(null, null, null);
-    }
-    _listenToReloadWindow() {
-      oe(t$1, "beforeunload", () => {
-        this._canUseSessionStorage() && ei.remove(this._primary_window_exists_storage_key);
-      }, { capture: false });
-    }
-    checkAndGetSessionAndWindowId() {
-      var e2 = arguments.length > 0 && void 0 !== arguments[0] && arguments[0], t2 = arguments.length > 1 && void 0 !== arguments[1] ? arguments[1] : null;
-      if (this.config.__preview_experimental_cookieless_mode) throw new Error("checkAndGetSessionAndWindowId should not be called in __preview_experimental_cookieless_mode");
-      var i2 = t2 || (/* @__PURE__ */ new Date()).getTime(), [r2, n2, s2] = this._getSessionId(), o2 = this._getWindowId(), a2 = M(s2) && s2 > 0 && Math.abs(i2 - s2) > 864e5, l2 = false, u2 = !n2, c2 = !e2 && Math.abs(i2 - r2) > this.sessionTimeoutMs;
-      u2 || c2 || a2 ? (n2 = this._sessionIdGenerator(), o2 = this._windowIdGenerator(), Lo.info("new session ID generated", { sessionId: n2, windowId: o2, changeReason: { noSessionId: u2, activityTimeout: c2, sessionPastMaximumLength: a2 } }), s2 = i2, l2 = true) : o2 || (o2 = this._windowIdGenerator(), l2 = true);
-      var d2 = 0 === r2 || !e2 || a2 ? i2 : r2, h2 = 0 === s2 ? (/* @__PURE__ */ new Date()).getTime() : s2;
-      return this._setWindowId(o2), this._setSessionId(n2, d2, h2), e2 || this.resetIdleTimer(), l2 && this._sessionIdChangedHandlers.forEach((e3) => e3(n2, o2, l2 ? { noSessionId: u2, activityTimeout: c2, sessionPastMaximumLength: a2 } : void 0)), { sessionId: n2, windowId: o2, sessionStartTimestamp: h2, changeReason: l2 ? { noSessionId: u2, activityTimeout: c2, sessionPastMaximumLength: a2 } : void 0, lastActivityTimestamp: r2 };
-    }
-    resetIdleTimer() {
-      clearTimeout(this._enforceIdleTimeout), this._enforceIdleTimeout = setTimeout(() => {
-        this.resetSessionId();
-      }, 1.1 * this.sessionTimeoutMs);
-    }
-  }
-  var qo = ["$set_once", "$set"], No = B("[SiteApps]");
-  class Bo {
-    constructor(e2) {
-      this.instance = e2, this.bufferedInvocations = [], this.apps = {};
-    }
-    get isEnabled() {
-      return !!this.instance.config.opt_in_site_apps;
-    }
-    eventCollector(e2, t2) {
-      if (t2) {
-        var i2 = this.globalsForEvent(t2);
-        this.bufferedInvocations.push(i2), this.bufferedInvocations.length > 1e3 && (this.bufferedInvocations = this.bufferedInvocations.slice(10));
-      }
-    }
-    get siteAppLoaders() {
-      var e2, t2;
-      return null === (e2 = p._POSTHOG_REMOTE_CONFIG) || void 0 === e2 || null === (t2 = e2[this.instance.config.token]) || void 0 === t2 ? void 0 : t2.siteApps;
-    }
-    init() {
-      if (this.isEnabled) {
-        var e2 = this.instance._addCaptureHook(this.eventCollector.bind(this));
-        this.stopBuffering = () => {
-          e2(), this.bufferedInvocations = [], this.stopBuffering = void 0;
-        };
-      }
-    }
-    globalsForEvent(e2) {
-      var t2, i2, r2, n2, s2, o2, a2;
-      if (!e2) throw new Error("Event payload is required");
-      var l2 = {}, u2 = this.instance.get_property("$groups") || [], c2 = this.instance.get_property("$stored_group_properties") || {};
-      for (var [d2, h2] of Object.entries(c2)) l2[d2] = { id: u2[d2], type: d2, properties: h2 };
-      var { $set_once: p2, $set: _2 } = e2;
-      return { event: z(z({}, V(e2, qo)), {}, { properties: z(z(z({}, e2.properties), _2 ? { $set: z(z({}, null !== (t2 = null === (i2 = e2.properties) || void 0 === i2 ? void 0 : i2.$set) && void 0 !== t2 ? t2 : {}), _2) } : {}), p2 ? { $set_once: z(z({}, null !== (r2 = null === (n2 = e2.properties) || void 0 === n2 ? void 0 : n2.$set_once) && void 0 !== r2 ? r2 : {}), p2) } : {}), elements_chain: null !== (s2 = null === (o2 = e2.properties) || void 0 === o2 ? void 0 : o2.$elements_chain) && void 0 !== s2 ? s2 : "", distinct_id: null === (a2 = e2.properties) || void 0 === a2 ? void 0 : a2.distinct_id }), person: { properties: this.instance.get_property("$stored_person_properties") }, groups: l2 };
-    }
-    setupSiteApp(e2) {
-      var t2 = this.apps[e2.id], i2 = () => {
-        var i3;
-        (!t2.errored && this.bufferedInvocations.length && (No.info("Processing ".concat(this.bufferedInvocations.length, " events for site app with id ").concat(e2.id)), this.bufferedInvocations.forEach((e3) => {
-          var i4;
-          return null === (i4 = t2.processEvent) || void 0 === i4 ? void 0 : i4.call(t2, e3);
-        }), t2.processedBuffer = true), Object.values(this.apps).every((e3) => e3.processedBuffer || e3.errored)) && (null === (i3 = this.stopBuffering) || void 0 === i3 || i3.call(this));
-      }, r2 = false, n2 = (n3) => {
-        t2.errored = !n3, t2.loaded = true, No.info("Site app with id ".concat(e2.id, " ").concat(n3 ? "loaded" : "errored")), r2 && i2();
-      };
-      try {
-        var { processEvent: s2 } = e2.init({ posthog: this.instance, callback: (e3) => {
-          n2(e3);
-        } });
-        s2 && (t2.processEvent = s2), r2 = true;
-      } catch (t3) {
-        No.error("Error while initializing PostHog app with config id ".concat(e2.id), t3), n2(false);
-      }
-      if (r2 && t2.loaded) try {
-        i2();
-      } catch (i3) {
-        No.error("Error while processing buffered events PostHog app with config id ".concat(e2.id), i3), t2.errored = true;
-      }
-    }
-    setupSiteApps() {
-      var e2 = this.siteAppLoaders || [];
-      for (var t2 of e2) this.apps[t2.id] = { id: t2.id, loaded: false, errored: false, processedBuffer: false };
-      for (var i2 of e2) this.setupSiteApp(i2);
-    }
-    onCapturedEvent(e2) {
-      if (0 !== Object.keys(this.apps).length) {
-        var t2 = this.globalsForEvent(e2);
-        for (var i2 of Object.values(this.apps)) try {
-          var r2;
-          null === (r2 = i2.processEvent) || void 0 === r2 || r2.call(i2, t2);
-        } catch (t3) {
-          No.error("Error while processing event ".concat(e2.event, " for site app ").concat(i2.id), t3);
-        }
-      }
-    }
-    onRemoteConfig(e2) {
-      var t2, i2, r2, n2 = this;
-      if (null !== (t2 = this.siteAppLoaders) && void 0 !== t2 && t2.length) return this.isEnabled ? (this.setupSiteApps(), void this.instance.on("eventCaptured", (e3) => this.onCapturedEvent(e3))) : void No.error('PostHog site apps are disabled. Enable the "opt_in_site_apps" config to proceed.');
-      if (null === (i2 = this.stopBuffering) || void 0 === i2 || i2.call(this), null !== (r2 = e2.siteApps) && void 0 !== r2 && r2.length) if (this.isEnabled) {
-        var s2 = function(e3, t3) {
-          var i3, r3;
-          p["__$$ph_site_app_".concat(e3)] = n2.instance, null === (i3 = p.__PosthogExtensions__) || void 0 === i3 || null === (r3 = i3.loadSiteApp) || void 0 === r3 || r3.call(i3, n2.instance, t3, (t4) => {
-            if (t4) return No.error("Error while initializing PostHog app with config id ".concat(e3), t4);
-          });
-        };
-        for (var { id: o2, url: a2 } of e2.siteApps) s2(o2, a2);
-      } else No.error('PostHog site apps are disabled. Enable the "opt_in_site_apps" config to proceed.');
-    }
-  }
-  var Ho, jo = ["amazonbot", "amazonproductbot", "app.hypefactors.com", "applebot", "archive.org_bot", "awariobot", "backlinksextendedbot", "baiduspider", "bingbot", "bingpreview", "chrome-lighthouse", "dataforseobot", "deepscan", "duckduckbot", "facebookexternal", "facebookcatalog", "http://yandex.com/bots", "hubspot", "ia_archiver", "linkedinbot", "meta-externalagent", "mj12bot", "msnbot", "nessus", "petalbot", "pinterest", "prerender", "rogerbot", "screaming frog", "sebot-wa", "sitebulb", "slackbot", "slurp", "trendictionbot", "turnitin", "twitterbot", "vercelbot", "yahoo! slurp", "yandexbot", "zoombot", "bot.htm", "bot.php", "(bot;", "bot/", "crawler", "ahrefsbot", "ahrefssiteaudit", "semrushbot", "siteauditbot", "splitsignalbot", "gptbot", "oai-searchbot", "chatgpt-user", "perplexitybot", "better uptime bot", "sentryuptimebot", "uptimerobot", "headlesschrome", "cypress", "google-hoteladsverifier", "adsbot-google", "apis-google", "duplexweb-google", "feedfetcher-google", "google favicon", "google web preview", "google-read-aloud", "googlebot", "googleweblight", "mediapartners-google", "storebot-google", "bytespider"], Uo = function(e2, t2) {
-    if (!e2) return false;
-    var i2 = e2.toLowerCase();
-    return jo.concat(t2 || []).some((e3) => {
-      var t3 = e3.toLowerCase();
-      return -1 !== i2.indexOf(t3);
-    });
-  }, zo = function(e2, t2) {
-    if (!e2) return false;
-    var i2 = e2.userAgent;
-    if (i2 && Uo(i2, t2)) return true;
-    try {
-      var r2 = null == e2 ? void 0 : e2.userAgentData;
-      if (null != r2 && r2.brands && r2.brands.some((e3) => Uo(null == e3 ? void 0 : e3.brand, t2))) return true;
-    } catch (e3) {
-    }
-    return !!e2.webdriver;
-  };
-  function Wo(e2, t2, i2) {
-    return Io({ distinct_id: e2, userPropertiesToSet: t2, userPropertiesToSetOnce: i2 });
-  }
-  !function(e2) {
-    e2.US = "us", e2.EU = "eu", e2.CUSTOM = "custom";
-  }(Ho || (Ho = {}));
-  var Vo = "i.posthog.com";
-  class Go {
-    constructor(e2) {
-      W(this, "_regionCache", {}), this.instance = e2;
-    }
-    get apiHost() {
-      var e2 = this.instance.config.api_host.trim().replace(/\/$/, "");
-      return "https://app.posthog.com" === e2 ? "https://us.i.posthog.com" : e2;
-    }
-    get uiHost() {
-      var e2, t2 = null === (e2 = this.instance.config.ui_host) || void 0 === e2 ? void 0 : e2.replace(/\/$/, "");
-      return t2 || (t2 = this.apiHost.replace(".".concat(Vo), ".posthog.com")), "https://app.posthog.com" === t2 ? "https://us.posthog.com" : t2;
-    }
-    get region() {
-      return this._regionCache[this.apiHost] || (/https:\/\/(app|us|us-assets)(\.i)?\.posthog\.com/i.test(this.apiHost) ? this._regionCache[this.apiHost] = Ho.US : /https:\/\/(eu|eu-assets)(\.i)?\.posthog\.com/i.test(this.apiHost) ? this._regionCache[this.apiHost] = Ho.EU : this._regionCache[this.apiHost] = Ho.CUSTOM), this._regionCache[this.apiHost];
-    }
-    endpointFor(e2) {
-      var t2 = arguments.length > 1 && void 0 !== arguments[1] ? arguments[1] : "";
-      if (t2 && (t2 = "/" === t2[0] ? t2 : "/".concat(t2)), "ui" === e2) return this.uiHost + t2;
-      if (this.region === Ho.CUSTOM) return this.apiHost + t2;
-      var i2 = Vo + t2;
-      switch (e2) {
-        case "assets":
-          return "https://".concat(this.region, "-assets.").concat(i2);
-        case "api":
-          return "https://".concat(this.region, ".").concat(i2);
-      }
-    }
-  }
-  var Jo = { icontains: (e2, i2) => !!t$1 && i2.href.toLowerCase().indexOf(e2.toLowerCase()) > -1, not_icontains: (e2, i2) => !!t$1 && -1 === i2.href.toLowerCase().indexOf(e2.toLowerCase()), regex: (e2, i2) => !!t$1 && uo(i2.href, e2), not_regex: (e2, i2) => !!t$1 && !uo(i2.href, e2), exact: (e2, t2) => t2.href === e2, is_not: (e2, t2) => t2.href !== e2 };
-  class Yo {
-    constructor(e2) {
-      var t2 = this;
-      W(this, "getWebExperimentsAndEvaluateDisplayLogic", function() {
-        var e3 = arguments.length > 0 && void 0 !== arguments[0] && arguments[0];
-        t2.getWebExperiments((e4) => {
-          Yo.logInfo("retrieved web experiments from the server"), t2._flagToExperiments = /* @__PURE__ */ new Map(), e4.forEach((e5) => {
-            if (e5.feature_flag_key) {
-              var i2;
-              if (t2._flagToExperiments) Yo.logInfo("setting flag key ", e5.feature_flag_key, " to web experiment ", e5), null === (i2 = t2._flagToExperiments) || void 0 === i2 || i2.set(e5.feature_flag_key, e5);
-              var r2 = t2.instance.getFeatureFlag(e5.feature_flag_key);
-              T(r2) && e5.variants[r2] && t2.applyTransforms(e5.name, r2, e5.variants[r2].transforms);
-            } else if (e5.variants) for (var n2 in e5.variants) {
-              var s2 = e5.variants[n2];
-              Yo.matchesTestVariant(s2) && t2.applyTransforms(e5.name, n2, s2.transforms);
-            }
-          });
-        }, e3);
-      }), this.instance = e2, this.instance.onFeatureFlags((e3) => {
-        this.onFeatureFlags(e3);
-      });
-    }
-    onFeatureFlags(e2) {
-      if (this._is_bot()) Yo.logInfo("Refusing to render web experiment since the viewer is a likely bot");
-      else if (!this.instance.config.disable_web_experiments) {
-        if (O(this._flagToExperiments)) return this._flagToExperiments = /* @__PURE__ */ new Map(), this.loadIfEnabled(), void this.previewWebExperiment();
-        Yo.logInfo("applying feature flags", e2), e2.forEach((e3) => {
-          var t2;
-          if (this._flagToExperiments && null !== (t2 = this._flagToExperiments) && void 0 !== t2 && t2.has(e3)) {
-            var i2, r2 = this.instance.getFeatureFlag(e3), n2 = null === (i2 = this._flagToExperiments) || void 0 === i2 ? void 0 : i2.get(e3);
-            r2 && null != n2 && n2.variants[r2] && this.applyTransforms(n2.name, r2, n2.variants[r2].transforms);
-          }
-        });
-      }
-    }
-    previewWebExperiment() {
-      var e2 = Yo.getWindowLocation();
-      if (null != e2 && e2.search) {
-        var t2 = Et(null == e2 ? void 0 : e2.search, "__experiment_id"), i2 = Et(null == e2 ? void 0 : e2.search, "__experiment_variant");
-        t2 && i2 && (Yo.logInfo("previewing web experiments ".concat(t2, " && ").concat(i2)), this.getWebExperiments((e3) => {
-          this.showPreviewWebExperiment(parseInt(t2), i2, e3);
-        }, false, true));
-      }
-    }
-    loadIfEnabled() {
-      this.instance.config.disable_web_experiments || this.getWebExperimentsAndEvaluateDisplayLogic();
-    }
-    getWebExperiments(e2, t2, i2) {
-      if (this.instance.config.disable_web_experiments && !i2) return e2([]);
-      var r2 = this.instance.get_property("$web_experiments");
-      if (r2 && !t2) return e2(r2);
-      this.instance._send_request({ url: this.instance.requestRouter.endpointFor("api", "/api/web_experiments/?token=".concat(this.instance.config.token)), method: "GET", callback: (t3) => {
-        if (200 !== t3.statusCode || !t3.json) return e2([]);
-        var i3 = t3.json.experiments || [];
-        return e2(i3);
-      } });
-    }
-    showPreviewWebExperiment(e2, t2, i2) {
-      var r2 = i2.filter((t3) => t3.id === e2);
-      r2 && r2.length > 0 && (Yo.logInfo("Previewing web experiment [".concat(r2[0].name, "] with variant [").concat(t2, "]")), this.applyTransforms(r2[0].name, t2, r2[0].variants[t2].transforms));
-    }
-    static matchesTestVariant(e2) {
-      return !O(e2.conditions) && (Yo.matchUrlConditions(e2) && Yo.matchUTMConditions(e2));
-    }
-    static matchUrlConditions(e2) {
-      var t2;
-      if (O(e2.conditions) || O(null === (t2 = e2.conditions) || void 0 === t2 ? void 0 : t2.url)) return true;
-      var i2, r2, n2, s2 = Yo.getWindowLocation();
-      return !!s2 && (null === (i2 = e2.conditions) || void 0 === i2 || !i2.url || Jo[null !== (r2 = null === (n2 = e2.conditions) || void 0 === n2 ? void 0 : n2.urlMatchType) && void 0 !== r2 ? r2 : "icontains"](e2.conditions.url, s2));
-    }
-    static getWindowLocation() {
-      return null == t$1 ? void 0 : t$1.location;
-    }
-    static matchUTMConditions(e2) {
-      var t2;
-      if (O(e2.conditions) || O(null === (t2 = e2.conditions) || void 0 === t2 ? void 0 : t2.utm)) return true;
-      var i2 = hs.campaignParams();
-      if (i2.utm_source) {
-        var r2, n2, s2, o2, a2, l2, u2, c2, d2, h2, p2, _2, v2, g3, f2, m2, y2 = null === (r2 = e2.conditions) || void 0 === r2 || null === (n2 = r2.utm) || void 0 === n2 || !n2.utm_campaign || (null === (s2 = e2.conditions) || void 0 === s2 || null === (o2 = s2.utm) || void 0 === o2 ? void 0 : o2.utm_campaign) == i2.utm_campaign, b2 = null === (a2 = e2.conditions) || void 0 === a2 || null === (l2 = a2.utm) || void 0 === l2 || !l2.utm_source || (null === (u2 = e2.conditions) || void 0 === u2 || null === (c2 = u2.utm) || void 0 === c2 ? void 0 : c2.utm_source) == i2.utm_source, w2 = null === (d2 = e2.conditions) || void 0 === d2 || null === (h2 = d2.utm) || void 0 === h2 || !h2.utm_medium || (null === (p2 = e2.conditions) || void 0 === p2 || null === (_2 = p2.utm) || void 0 === _2 ? void 0 : _2.utm_medium) == i2.utm_medium, S2 = null === (v2 = e2.conditions) || void 0 === v2 || null === (g3 = v2.utm) || void 0 === g3 || !g3.utm_term || (null === (f2 = e2.conditions) || void 0 === f2 || null === (m2 = f2.utm) || void 0 === m2 ? void 0 : m2.utm_term) == i2.utm_term;
-        return y2 && w2 && S2 && b2;
-      }
-      return false;
-    }
-    static logInfo(e2) {
-      for (var t2 = arguments.length, i2 = new Array(t2 > 1 ? t2 - 1 : 0), r2 = 1; r2 < t2; r2++) i2[r2 - 1] = arguments[r2];
-      N.info("[WebExperiments] ".concat(e2), i2);
-    }
-    applyTransforms(e2, t2, i2) {
-      this._is_bot() ? Yo.logInfo("Refusing to render web experiment since the viewer is a likely bot") : "control" !== t2 ? i2.forEach((i3) => {
-        if (i3.selector) {
-          var r2;
-          Yo.logInfo("applying transform of variant ".concat(t2, " for experiment ").concat(e2, " "), i3);
-          var n2 = null === (r2 = document) || void 0 === r2 ? void 0 : r2.querySelectorAll(i3.selector);
-          null == n2 || n2.forEach((e3) => {
-            var t3 = e3;
-            i3.html && (t3.innerHTML = i3.html), i3.css && t3.setAttribute("style", i3.css);
-          });
-        }
-      }) : Yo.logInfo("Control variants leave the page unmodified.");
-    }
-    _is_bot() {
-      return o && this.instance ? zo(o, this.instance.config.custom_blocked_useragents) : void 0;
-    }
-  }
-  var Ko = {}, Xo = () => {
-  }, Qo = "posthog", Zo = !ko && -1 === (null == h ? void 0 : h.indexOf("MSIE")) && -1 === (null == h ? void 0 : h.indexOf("Mozilla")), ea = () => {
-    var e2;
-    return { api_host: "https://us.i.posthog.com", ui_host: null, token: "", autocapture: true, rageclick: true, cross_subdomain_cookie: ne(null == a$1 ? void 0 : a$1.location), persistence: "localStorage+cookie", persistence_name: "", loaded: Xo, save_campaign_params: true, custom_campaign_params: [], custom_blocked_useragents: [], save_referrer: true, capture_pageview: true, capture_pageleave: "if_capture_pageview", debug: l && T(null == l ? void 0 : l.search) && -1 !== l.search.indexOf("__posthog_debug=true") || false, cookie_expiration: 365, upgrade: false, disable_session_recording: false, disable_persistence: false, disable_web_experiments: true, disable_surveys: false, disable_external_dependency_loading: false, enable_recording_console_log: void 0, secure_cookie: "https:" === (null == t$1 || null === (e2 = t$1.location) || void 0 === e2 ? void 0 : e2.protocol), ip: true, opt_out_capturing_by_default: false, opt_out_persistence_by_default: false, opt_out_useragent_filter: false, opt_out_capturing_persistence_type: "localStorage", opt_out_capturing_cookie_prefix: null, opt_in_site_apps: false, property_denylist: [], respect_dnt: false, sanitize_properties: null, request_headers: {}, request_batching: true, properties_string_max_length: 65535, session_recording: {}, mask_all_element_attributes: false, mask_all_text: false, mask_personal_data_properties: false, custom_personal_data_properties: [], advanced_disable_decide: false, advanced_disable_feature_flags: false, advanced_disable_feature_flags_on_first_load: false, advanced_disable_toolbar_metrics: false, feature_flag_request_timeout_ms: 3e3, surveys_request_timeout_ms: 1e4, on_request_error: (e3) => {
-      var t2 = "Bad HTTP status: " + e3.statusCode + " " + e3.text;
-      N.error(t2);
-    }, get_device_id: (e3) => e3, capture_performance: void 0, name: "posthog", bootstrap: {}, disable_compression: false, session_idle_timeout_seconds: 1800, person_profiles: "identified_only", before_send: void 0, request_queue_config: { flush_interval_ms: Fo }, _onCapture: Xo };
-  }, ta = (e2) => {
-    var t2 = {};
-    F(e2.process_person) || (t2.person_profiles = e2.process_person), F(e2.xhr_headers) || (t2.request_headers = e2.xhr_headers), F(e2.cookie_name) || (t2.persistence_name = e2.cookie_name), F(e2.disable_cookie) || (t2.disable_persistence = e2.disable_cookie), F(e2.store_google) || (t2.save_campaign_params = e2.store_google), F(e2.verbose) || (t2.debug = e2.verbose);
-    var i2 = K({}, t2, e2);
-    return x(e2.property_blacklist) && (F(e2.property_denylist) ? i2.property_denylist = e2.property_blacklist : x(e2.property_denylist) ? i2.property_denylist = [...e2.property_blacklist, ...e2.property_denylist] : N.error("Invalid value for property_denylist config: " + e2.property_denylist)), i2;
-  };
-  class ia {
-    constructor() {
-      W(this, "__forceAllowLocalhost", false);
-    }
-    get _forceAllowLocalhost() {
-      return this.__forceAllowLocalhost;
-    }
-    set _forceAllowLocalhost(e2) {
-      N.error("WebPerformanceObserver is deprecated and has no impact on network capture. Use `_forceAllowLocalhostNetworkCapture` on `posthog.sessionRecording`"), this.__forceAllowLocalhost = e2;
-    }
-  }
-  class ra {
-    get decideEndpointWasHit() {
-      var e2, t2;
-      return null !== (e2 = null === (t2 = this.featureFlags) || void 0 === t2 ? void 0 : t2.hasLoadedFlags) && void 0 !== e2 && e2;
-    }
-    constructor() {
-      W(this, "webPerformance", new ia()), W(this, "_personProcessingSetOncePropertiesSent", false), W(this, "version", _.LIB_VERSION), W(this, "_internalEventEmitter", new co()), this.config = ea(), this.SentryIntegration = Yr, this.sentryIntegration = (e2) => function(e3, t2) {
-        var i2 = Jr(e3, t2);
-        return { name: Gr, processEvent: (e4) => i2(e4) };
-      }(this, e2), this.__request_queue = [], this.__loaded = false, this.analyticsDefaultEndpoint = "/e/", this._initialPageviewCaptured = false, this._initialPersonProfilesConfig = null, this._cachedIdentify = null, this.featureFlags = new ws(this), this.toolbar = new en(this), this.scrollManager = new Oo(this), this.pageViewManager = new cn(this), this.surveys = new fo(this), this.experiments = new Yo(this), this.exceptions = new dn(this), this.rateLimiter = new yo(this), this.requestRouter = new Go(this), this.consent = new ti(this), this.people = { set: (e2, t2, i2) => {
-        var r2 = T(e2) ? { [e2]: t2 } : e2;
-        this.setPersonProperties(r2), null == i2 || i2({});
-      }, set_once: (e2, t2, i2) => {
-        var r2 = T(e2) ? { [e2]: t2 } : e2;
-        this.setPersonProperties(void 0, r2), null == i2 || i2({});
-      } }, this.on("eventCaptured", (e2) => N.info('send "'.concat(null == e2 ? void 0 : e2.event, '"'), e2));
-    }
-    init(e2, t2, i2) {
-      if (i2 && i2 !== Qo) {
-        var r2, n2 = null !== (r2 = Ko[i2]) && void 0 !== r2 ? r2 : new ra();
-        return n2._init(e2, t2, i2), Ko[i2] = n2, Ko[Qo][i2] = n2, n2;
-      }
-      return this._init(e2, t2, i2);
-    }
-    _init(i2) {
-      var r2, n2, s2 = arguments.length > 1 && void 0 !== arguments[1] ? arguments[1] : {}, o2 = arguments.length > 2 ? arguments[2] : void 0;
-      if (F(i2) || R(i2)) return N.critical("PostHog was initialized without a token. This likely indicates a misconfiguration. Please check the first argument passed to posthog.init()"), this;
-      if (this.__loaded) return N.warn("You have already initialized PostHog! Re-initializing is a no-op"), this;
-      this.__loaded = true, this.config = {}, this._triggered_notifs = [], s2.person_profiles && (this._initialPersonProfilesConfig = s2.person_profiles), this.set_config(K({}, ea(), ta(s2), { name: o2, token: i2 })), this.config.on_xhr_error && N.error("on_xhr_error is deprecated. Use on_request_error instead"), this.compression = s2.disable_compression ? void 0 : e$1.GZipJS, this.persistence = new ks(this.config), this.sessionPersistence = "sessionStorage" === this.config.persistence || "memory" === this.config.persistence ? this.persistence : new ks(z(z({}, this.config), {}, { persistence: "sessionStorage" }));
-      var a2 = z({}, this.persistence.props), l2 = z({}, this.sessionPersistence.props);
-      if (this._requestQueue = new To((e2) => this._send_retriable_request(e2), this.config.request_queue_config), this._retryQueue = new $o(this), this.__request_queue = [], this.config.__preview_experimental_cookieless_mode || (this.sessionManager = new Do(this), this.sessionPropsManager = new Ao(this, this.sessionManager, this.persistence)), new rn(this).startIfEnabledOrStop(), this.siteApps = new Bo(this), null === (r2 = this.siteApps) || void 0 === r2 || r2.init(), this.config.__preview_experimental_cookieless_mode || (this.sessionRecording = new zr(this), this.sessionRecording.startIfEnabledOrStop()), this.config.disable_scroll_properties || this.scrollManager.startMeasuringScrollPosition(), this.autocapture = new $t(this), this.autocapture.startIfEnabled(), this.surveys.loadIfEnabled(), this.heatmaps = new un(this), this.heatmaps.startIfEnabled(), this.webVitalsAutocapture = new on(this), this.exceptionObserver = new ai(this), this.exceptionObserver.startIfEnabled(), this.deadClicksAutocapture = new si(this, ni), this.deadClicksAutocapture.startIfEnabled(), _.DEBUG = _.DEBUG || this.config.debug, _.DEBUG && N.info("Starting in debug mode", { this: this, config: s2, thisC: z({}, this.config), p: a2, s: l2 }), this._sync_opt_out_with_persistence(), void 0 !== (null === (n2 = s2.bootstrap) || void 0 === n2 ? void 0 : n2.distinctID)) {
-        var u2, c2, d2 = this.config.get_device_id(Nt()), h2 = null !== (u2 = s2.bootstrap) && void 0 !== u2 && u2.isIdentifiedID ? d2 : s2.bootstrap.distinctID;
-        this.persistence.set_property(Le, null !== (c2 = s2.bootstrap) && void 0 !== c2 && c2.isIdentifiedID ? "identified" : "anonymous"), this.register({ distinct_id: s2.bootstrap.distinctID, $device_id: h2 });
-      }
-      if (this._hasBootstrappedFeatureFlags()) {
-        var p2, v2, g3 = Object.keys((null === (p2 = s2.bootstrap) || void 0 === p2 ? void 0 : p2.featureFlags) || {}).filter((e2) => {
-          var t2, i3;
-          return !(null === (t2 = s2.bootstrap) || void 0 === t2 || null === (i3 = t2.featureFlags) || void 0 === i3 || !i3[e2]);
-        }).reduce((e2, t2) => {
-          var i3, r3;
-          return e2[t2] = (null === (i3 = s2.bootstrap) || void 0 === i3 || null === (r3 = i3.featureFlags) || void 0 === r3 ? void 0 : r3[t2]) || false, e2;
-        }, {}), f2 = Object.keys((null === (v2 = s2.bootstrap) || void 0 === v2 ? void 0 : v2.featureFlagPayloads) || {}).filter((e2) => g3[e2]).reduce((e2, t2) => {
-          var i3, r3, n3, o3;
-          null !== (i3 = s2.bootstrap) && void 0 !== i3 && null !== (r3 = i3.featureFlagPayloads) && void 0 !== r3 && r3[t2] && (e2[t2] = null === (n3 = s2.bootstrap) || void 0 === n3 || null === (o3 = n3.featureFlagPayloads) || void 0 === o3 ? void 0 : o3[t2]);
-          return e2;
-        }, {});
-        this.featureFlags.receivedFeatureFlags({ featureFlags: g3, featureFlagPayloads: f2 });
-      }
-      if (this.config.__preview_experimental_cookieless_mode) this.register_once({ distinct_id: ze, $device_id: null }, "");
-      else if (!this.get_distinct_id()) {
-        var m2 = this.config.get_device_id(Nt());
-        this.register_once({ distinct_id: m2, $device_id: m2 }, ""), this.persistence.set_property(Le, "anonymous");
-      }
-      return oe(t$1, "onpagehide" in self ? "pagehide" : "unload", this._handle_unload.bind(this), { passive: false }), this.toolbar.maybeLoadToolbar(), s2.segment ? Vr(this, () => this._loaded()) : this._loaded(), I(this.config._onCapture) && this.config._onCapture !== Xo && (N.warn("onCapture is deprecated. Please use `before_send` instead"), this.on("eventCaptured", (e2) => this.config._onCapture(e2.event, e2))), this;
-    }
-    _onRemoteConfig(t2) {
-      var i2, r2, n2, s2, o2, l2, u2, c2;
-      if (!a$1 || !a$1.body) return N.info("document not ready yet, trying again in 500 milliseconds..."), void setTimeout(() => {
-        this._onRemoteConfig(t2);
-      }, 500);
-      this.compression = void 0, t2.supportedCompression && !this.config.disable_compression && (this.compression = m(t2.supportedCompression, e$1.GZipJS) ? e$1.GZipJS : m(t2.supportedCompression, e$1.Base64) ? e$1.Base64 : void 0), null !== (i2 = t2.analytics) && void 0 !== i2 && i2.endpoint && (this.analyticsDefaultEndpoint = t2.analytics.endpoint), this.set_config({ person_profiles: this._initialPersonProfilesConfig ? this._initialPersonProfilesConfig : "identified_only" }), null === (r2 = this.siteApps) || void 0 === r2 || r2.onRemoteConfig(t2), null === (n2 = this.sessionRecording) || void 0 === n2 || n2.onRemoteConfig(t2), null === (s2 = this.autocapture) || void 0 === s2 || s2.onRemoteConfig(t2), null === (o2 = this.heatmaps) || void 0 === o2 || o2.onRemoteConfig(t2), this.surveys.onRemoteConfig(t2), null === (l2 = this.webVitalsAutocapture) || void 0 === l2 || l2.onRemoteConfig(t2), null === (u2 = this.exceptionObserver) || void 0 === u2 || u2.onRemoteConfig(t2), null === (c2 = this.deadClicksAutocapture) || void 0 === c2 || c2.onRemoteConfig(t2);
-    }
-    _loaded() {
-      try {
-        this.config.loaded(this);
-      } catch (e2) {
-        N.critical("`loaded` function failed", e2);
-      }
-      this._start_queue_if_opted_in(), this.config.capture_pageview && setTimeout(() => {
-        this.consent.isOptedIn() && this._captureInitialPageview();
-      }, 1), new wo(this).load(), this.featureFlags.decide();
-    }
-    _start_queue_if_opted_in() {
-      var e2;
-      this.has_opted_out_capturing() || this.config.request_batching && (null === (e2 = this._requestQueue) || void 0 === e2 || e2.enable());
-    }
-    _dom_loaded() {
-      this.has_opted_out_capturing() || J(this.__request_queue, (e2) => this._send_retriable_request(e2)), this.__request_queue = [], this._start_queue_if_opted_in();
-    }
-    _handle_unload() {
-      var e2, t2;
-      this.config.request_batching ? (this._shouldCapturePageleave() && this.capture("$pageleave"), null === (e2 = this._requestQueue) || void 0 === e2 || e2.unload(), null === (t2 = this._retryQueue) || void 0 === t2 || t2.unload()) : this._shouldCapturePageleave() && this.capture("$pageleave", null, { transport: "sendBeacon" });
-    }
-    _send_request(e2) {
-      this.__loaded && (Zo ? this.__request_queue.push(e2) : this.rateLimiter.isServerRateLimited(e2.batchKey) || (e2.transport = e2.transport || this.config.api_transport, e2.url = xo(e2.url, { ip: this.config.ip ? 1 : 0 }), e2.headers = z({}, this.config.request_headers), e2.compression = "best-available" === e2.compression ? this.compression : e2.compression, e2.fetchOptions = e2.fetchOptions || this.config.fetch_options, ((e3) => {
-        var t2, i2, r2, n2 = z({}, e3);
-        n2.timeout = n2.timeout || 6e4, n2.url = xo(n2.url, { _: (/* @__PURE__ */ new Date()).getTime().toString(), ver: _.LIB_VERSION, compression: n2.compression });
-        var s2 = null !== (t2 = n2.transport) && void 0 !== t2 ? t2 : "fetch", o2 = null !== (i2 = null === (r2 = se(Po, (e4) => e4.transport === s2)) || void 0 === r2 ? void 0 : r2.method) && void 0 !== i2 ? i2 : Po[0].method;
-        if (!o2) throw new Error("No available transport method");
-        o2(n2);
-      })(z(z({}, e2), {}, { callback: (t2) => {
-        var i2, r2, n2;
-        (this.rateLimiter.checkForLimiting(t2), t2.statusCode >= 400) && (null === (r2 = (n2 = this.config).on_request_error) || void 0 === r2 || r2.call(n2, t2));
-        null === (i2 = e2.callback) || void 0 === i2 || i2.call(e2, t2);
-      } }))));
-    }
-    _send_retriable_request(e2) {
-      this._retryQueue ? this._retryQueue.retriableRequest(e2) : this._send_request(e2);
-    }
-    _execute_array(e2) {
-      var t2, i2 = [], r2 = [], n2 = [];
-      J(e2, (e3) => {
-        e3 && (t2 = e3[0], x(t2) ? n2.push(e3) : I(e3) ? e3.call(this) : x(e3) && "alias" === t2 ? i2.push(e3) : x(e3) && -1 !== t2.indexOf("capture") && I(this[t2]) ? n2.push(e3) : r2.push(e3));
-      });
-      var s2 = function(e3, t3) {
-        J(e3, function(e4) {
-          if (x(e4[0])) {
-            var i3 = t3;
-            Y(e4, function(e5) {
-              i3 = i3[e5[0]].apply(i3, e5.slice(1));
-            });
-          } else this[e4[0]].apply(this, e4.slice(1));
-        }, t3);
-      };
-      s2(i2, this), s2(r2, this), s2(n2, this);
-    }
-    _hasBootstrappedFeatureFlags() {
-      var e2, t2;
-      return (null === (e2 = this.config.bootstrap) || void 0 === e2 ? void 0 : e2.featureFlags) && Object.keys(null === (t2 = this.config.bootstrap) || void 0 === t2 ? void 0 : t2.featureFlags).length > 0 || false;
-    }
-    push(e2) {
-      this._execute_array([e2]);
-    }
-    capture(e2, t2, i2) {
-      var r2;
-      if (this.__loaded && this.persistence && this.sessionPersistence && this._requestQueue) {
-        if (!this.consent.isOptedOut()) if (!F(e2) && T(e2)) {
-          if (this.config.opt_out_useragent_filter || !this._is_bot()) {
-            var n2 = null != i2 && i2.skip_client_rate_limiting ? void 0 : this.rateLimiter.clientRateLimitContext();
-            if (null == n2 || !n2.isRateLimited) {
-              null != t2 && t2.$current_url && !T(null == t2 ? void 0 : t2.$current_url) && (N.error("Invalid `$current_url` property provided to `posthog.capture`. Input must be a string. Ignoring provided value."), null == t2 || delete t2.$current_url), this.sessionPersistence.update_search_keyword(), this.config.save_campaign_params && this.sessionPersistence.update_campaign_params(), this.config.save_referrer && this.sessionPersistence.update_referrer_info(), (this.config.save_campaign_params || this.config.save_referrer) && this.persistence.set_initial_person_info();
-              var s2 = /* @__PURE__ */ new Date(), o2 = (null == i2 ? void 0 : i2.timestamp) || s2, a2 = Nt(), l2 = { uuid: a2, event: e2, properties: this._calculate_event_properties(e2, t2 || {}, o2, a2) };
-              n2 && (l2.properties.$lib_rate_limit_remaining_tokens = n2.remainingTokens), (null == i2 ? void 0 : i2.$set) && (l2.$set = null == i2 ? void 0 : i2.$set);
-              var u2 = this._calculate_set_once_properties(null == i2 ? void 0 : i2.$set_once);
-              u2 && (l2.$set_once = u2), (l2 = ie(l2, null != i2 && i2._noTruncate ? null : this.config.properties_string_max_length)).timestamp = o2, F(null == i2 ? void 0 : i2.timestamp) || (l2.properties.$event_time_override_provided = true, l2.properties.$event_time_override_system_time = s2);
-              var c2 = z(z({}, l2.properties.$set), l2.$set);
-              if (P(c2) || this.setPersonPropertiesForFlags(c2), !O(this.config.before_send)) {
-                var d2 = this._runBeforeSend(l2);
-                if (!d2) return;
-                l2 = d2;
-              }
-              this._internalEventEmitter.emit("eventCaptured", l2);
-              var h2 = { method: "POST", url: null !== (r2 = null == i2 ? void 0 : i2._url) && void 0 !== r2 ? r2 : this.requestRouter.endpointFor("api", this.analyticsDefaultEndpoint), data: l2, compression: "best-available", batchKey: null == i2 ? void 0 : i2._batchKey };
-              return !this.config.request_batching || i2 && (null == i2 || !i2._batchKey) || null != i2 && i2.send_instantly ? this._send_retriable_request(h2) : this._requestQueue.enqueue(h2), l2;
-            }
-            N.critical("This capture call is ignored due to client rate limiting.");
-          }
-        } else N.error("No event name provided to posthog.capture");
-      } else N.uninitializedWarning("posthog.capture");
-    }
-    _addCaptureHook(e2) {
-      return this.on("eventCaptured", (t2) => e2(t2.event, t2));
-    }
-    _calculate_event_properties(e2, t2, i2, r2) {
-      if (i2 = i2 || /* @__PURE__ */ new Date(), !this.persistence || !this.sessionPersistence) return t2;
-      var n2 = this.persistence.remove_event_timer(e2), s2 = z({}, t2);
-      if (s2.token = this.config.token, this.config.__preview_experimental_cookieless_mode && (s2.$cookieless_mode = true), "$snapshot" === e2) {
-        var o2 = z(z({}, this.persistence.properties()), this.sessionPersistence.properties());
-        return s2.distinct_id = o2.distinct_id, (!T(s2.distinct_id) && !M(s2.distinct_id) || R(s2.distinct_id)) && N.error("Invalid distinct_id for replay event. This indicates a bug in your implementation"), s2;
-      }
-      var l2, u2 = hs.properties({ maskPersonalDataProperties: this.config.mask_personal_data_properties, customPersonalDataProperties: this.config.custom_personal_data_properties });
-      if (this.sessionManager) {
-        var { sessionId: c2, windowId: d2 } = this.sessionManager.checkAndGetSessionAndWindowId();
-        s2.$session_id = c2, s2.$window_id = d2;
-      }
-      this.sessionPropsManager && K(s2, this.sessionPropsManager.getSessionProps());
-      try {
-        var p2, _2;
-        this.sessionRecording && (s2.$recording_status = this.sessionRecording.status, s2.$sdk_debug_replay_internal_buffer_length = this.sessionRecording.buffer.data.length, s2.$sdk_debug_replay_internal_buffer_size = this.sessionRecording.buffer.size), s2.$sdk_debug_retry_queue_size = null === (p2 = this._retryQueue) || void 0 === p2 || null === (_2 = p2.queue) || void 0 === _2 ? void 0 : _2.length;
-      } catch (e3) {
-        s2.$sdk_debug_error_capturing_properties = String(e3);
-      }
-      if (this.requestRouter.region === Ho.CUSTOM && (s2.$lib_custom_api_host = this.config.api_host), l2 = "$pageview" === e2 ? this.pageViewManager.doPageView(i2, r2) : "$pageleave" === e2 ? this.pageViewManager.doPageLeave(i2) : this.pageViewManager.doEvent(), s2 = K(s2, l2), "$pageview" === e2 && a$1 && (s2.title = a$1.title), !F(n2)) {
-        var v2 = i2.getTime() - n2;
-        s2.$duration = parseFloat((v2 / 1e3).toFixed(3));
-      }
-      h && this.config.opt_out_useragent_filter && (s2.$browser_type = this._is_bot() ? "bot" : "browser"), (s2 = K({}, u2, this.persistence.properties(), this.sessionPersistence.properties(), s2)).$is_identified = this._isIdentified(), x(this.config.property_denylist) ? Y(this.config.property_denylist, function(e3) {
-        delete s2[e3];
-      }) : N.error("Invalid value for property_denylist config: " + this.config.property_denylist + " or property_blacklist config: " + this.config.property_blacklist);
-      var g3 = this.config.sanitize_properties;
-      g3 && (N.error("sanitize_properties is deprecated. Use before_send instead"), s2 = g3(s2, e2));
-      var f2 = this._hasPersonProcessing();
-      return s2.$process_person_profile = f2, f2 && this._requirePersonProcessing("_calculate_event_properties"), s2;
-    }
-    _calculate_set_once_properties(e2) {
-      var t2;
-      if (!this.persistence || !this._hasPersonProcessing()) return e2;
-      if (this._personProcessingSetOncePropertiesSent) return e2;
-      var i2 = this.persistence.get_initial_props(), r2 = null === (t2 = this.sessionPropsManager) || void 0 === t2 ? void 0 : t2.getSetOnceProps(), n2 = K({}, i2, r2 || {}, e2 || {}), s2 = this.config.sanitize_properties;
-      return s2 && (N.error("sanitize_properties is deprecated. Use before_send instead"), n2 = s2(n2, "$set_once")), this._personProcessingSetOncePropertiesSent = true, P(n2) ? void 0 : n2;
-    }
-    register(e2, t2) {
-      var i2;
-      null === (i2 = this.persistence) || void 0 === i2 || i2.register(e2, t2);
-    }
-    register_once(e2, t2, i2) {
-      var r2;
-      null === (r2 = this.persistence) || void 0 === r2 || r2.register_once(e2, t2, i2);
-    }
-    register_for_session(e2) {
-      var t2;
-      null === (t2 = this.sessionPersistence) || void 0 === t2 || t2.register(e2);
-    }
-    unregister(e2) {
-      var t2;
-      null === (t2 = this.persistence) || void 0 === t2 || t2.unregister(e2);
-    }
-    unregister_for_session(e2) {
-      var t2;
-      null === (t2 = this.sessionPersistence) || void 0 === t2 || t2.unregister(e2);
-    }
-    _register_single(e2, t2) {
-      this.register({ [e2]: t2 });
-    }
-    getFeatureFlag(e2, t2) {
-      return this.featureFlags.getFeatureFlag(e2, t2);
-    }
-    getFeatureFlagPayload(e2) {
-      var t2 = this.featureFlags.getFeatureFlagPayload(e2);
-      try {
-        return JSON.parse(t2);
-      } catch (e3) {
-        return t2;
-      }
-    }
-    isFeatureEnabled(e2, t2) {
-      return this.featureFlags.isFeatureEnabled(e2, t2);
-    }
-    reloadFeatureFlags() {
-      this.featureFlags.reloadFeatureFlags();
-    }
-    updateEarlyAccessFeatureEnrollment(e2, t2) {
-      this.featureFlags.updateEarlyAccessFeatureEnrollment(e2, t2);
-    }
-    getEarlyAccessFeatures(e2) {
-      var t2 = arguments.length > 1 && void 0 !== arguments[1] && arguments[1], i2 = arguments.length > 2 ? arguments[2] : void 0;
-      return this.featureFlags.getEarlyAccessFeatures(e2, t2, i2);
-    }
-    on(e2, t2) {
-      return this._internalEventEmitter.on(e2, t2);
-    }
-    onFeatureFlags(e2) {
-      return this.featureFlags.onFeatureFlags(e2);
-    }
-    onSurveysLoaded(e2) {
-      return this.surveys.onSurveysLoaded(e2);
-    }
-    onSessionId(e2) {
-      var t2, i2;
-      return null !== (t2 = null === (i2 = this.sessionManager) || void 0 === i2 ? void 0 : i2.onSessionId(e2)) && void 0 !== t2 ? t2 : () => {
-      };
-    }
-    getSurveys(e2) {
-      var t2 = arguments.length > 1 && void 0 !== arguments[1] && arguments[1];
-      this.surveys.getSurveys(e2, t2);
-    }
-    getActiveMatchingSurveys(e2) {
-      var t2 = arguments.length > 1 && void 0 !== arguments[1] && arguments[1];
-      this.surveys.getActiveMatchingSurveys(e2, t2);
-    }
-    renderSurvey(e2, t2) {
-      this.surveys.renderSurvey(e2, t2);
-    }
-    canRenderSurvey(e2) {
-      this.surveys.canRenderSurvey(e2);
-    }
-    identify(e2, t2, i2) {
-      if (!this.__loaded || !this.persistence) return N.uninitializedWarning("posthog.identify");
-      if (M(e2) && (e2 = e2.toString(), N.warn("The first argument to posthog.identify was a number, but it should be a string. It has been converted to a string.")), e2) {
-        if (["distinct_id", "distinctid"].includes(e2.toLowerCase())) N.critical('The string "'.concat(e2, '" was set in posthog.identify which indicates an error. This ID should be unique to the user and not a hardcoded string.'));
-        else if (this._requirePersonProcessing("posthog.identify")) {
-          var r2 = this.get_distinct_id();
-          if (this.register({ $user_id: e2 }), !this.get_property("$device_id")) {
-            var n2 = r2;
-            this.register_once({ $had_persisted_distinct_id: true, $device_id: n2 }, "");
-          }
-          e2 !== r2 && e2 !== this.get_property(le) && (this.unregister(le), this.register({ distinct_id: e2 }));
-          var s2 = "anonymous" === (this.persistence.get_property(Le) || "anonymous");
-          e2 !== r2 && s2 ? (this.persistence.set_property(Le, "identified"), this.setPersonPropertiesForFlags(z(z({}, i2 || {}), t2 || {}), false), this.capture("$identify", { distinct_id: e2, $anon_distinct_id: r2 }, { $set: t2 || {}, $set_once: i2 || {} }), this.featureFlags.setAnonymousDistinctId(r2), this._cachedIdentify = Wo(e2, t2, i2)) : (t2 || i2) && (this._cachedIdentify !== Wo(e2, t2, i2) ? (this.setPersonProperties(t2, i2), this._cachedIdentify = Wo(e2, t2, i2)) : N.info("A duplicate posthog.identify call was made with the same properties. It has been ignored.")), e2 !== r2 && (this.reloadFeatureFlags(), this.unregister(Ae));
-        }
-      } else N.error("Unique user id has not been set in posthog.identify");
-    }
-    setPersonProperties(e2, t2) {
-      (e2 || t2) && this._requirePersonProcessing("posthog.setPersonProperties") && (this.setPersonPropertiesForFlags(z(z({}, t2 || {}), e2 || {})), this.capture("$set", { $set: e2 || {}, $set_once: t2 || {} }));
-    }
-    group(e2, t2, i2) {
-      if (e2 && t2) {
-        if (this._requirePersonProcessing("posthog.group")) {
-          var r2 = this.getGroups();
-          r2[e2] !== t2 && this.resetGroupPropertiesForFlags(e2), this.register({ $groups: z(z({}, r2), {}, { [e2]: t2 }) }), i2 && (this.capture("$groupidentify", { $group_type: e2, $group_key: t2, $group_set: i2 }), this.setGroupPropertiesForFlags({ [e2]: i2 })), r2[e2] === t2 || i2 || this.reloadFeatureFlags();
-        }
-      } else N.error("posthog.group requires a group type and group key");
-    }
-    resetGroups() {
-      this.register({ $groups: {} }), this.resetGroupPropertiesForFlags(), this.reloadFeatureFlags();
-    }
-    setPersonPropertiesForFlags(e2) {
-      var t2 = !(arguments.length > 1 && void 0 !== arguments[1]) || arguments[1];
-      this.featureFlags.setPersonPropertiesForFlags(e2, t2);
-    }
-    resetPersonPropertiesForFlags() {
-      this.featureFlags.resetPersonPropertiesForFlags();
-    }
-    setGroupPropertiesForFlags(e2) {
-      var t2 = !(arguments.length > 1 && void 0 !== arguments[1]) || arguments[1];
-      this._requirePersonProcessing("posthog.setGroupPropertiesForFlags") && this.featureFlags.setGroupPropertiesForFlags(e2, t2);
-    }
-    resetGroupPropertiesForFlags(e2) {
-      this.featureFlags.resetGroupPropertiesForFlags(e2);
-    }
-    reset(e2) {
-      var t2, i2, r2, n2;
-      if (N.info("reset"), !this.__loaded) return N.uninitializedWarning("posthog.reset");
-      var s2 = this.get_property("$device_id");
-      if (this.consent.reset(), null === (t2 = this.persistence) || void 0 === t2 || t2.clear(), null === (i2 = this.sessionPersistence) || void 0 === i2 || i2.clear(), this.surveys.reset(), null === (r2 = this.persistence) || void 0 === r2 || r2.set_property(Le, "anonymous"), null === (n2 = this.sessionManager) || void 0 === n2 || n2.resetSessionId(), this._cachedIdentify = null, this.config.__preview_experimental_cookieless_mode) this.register_once({ distinct_id: ze, $device_id: null }, "");
-      else {
-        var o2 = this.config.get_device_id(Nt());
-        this.register_once({ distinct_id: o2, $device_id: e2 ? o2 : s2 }, "");
-      }
-      this.register({ $last_posthog_reset: (/* @__PURE__ */ new Date()).toISOString() }, 1);
-    }
-    get_distinct_id() {
-      return this.get_property("distinct_id");
-    }
-    getGroups() {
-      return this.get_property("$groups") || {};
-    }
-    get_session_id() {
-      var e2, t2;
-      return null !== (e2 = null === (t2 = this.sessionManager) || void 0 === t2 ? void 0 : t2.checkAndGetSessionAndWindowId(true).sessionId) && void 0 !== e2 ? e2 : "";
-    }
-    get_session_replay_url(e2) {
-      if (!this.sessionManager) return "";
-      var { sessionId: t2, sessionStartTimestamp: i2 } = this.sessionManager.checkAndGetSessionAndWindowId(true), r2 = this.requestRouter.endpointFor("ui", "/project/".concat(this.config.token, "/replay/").concat(t2));
-      if (null != e2 && e2.withTimestamp && i2) {
-        var n2, s2 = null !== (n2 = e2.timestampLookBack) && void 0 !== n2 ? n2 : 10;
-        if (!i2) return r2;
-        var o2 = Math.max(Math.floor(((/* @__PURE__ */ new Date()).getTime() - i2) / 1e3) - s2, 0);
-        r2 += "?t=".concat(o2);
-      }
-      return r2;
-    }
-    alias(e2, t2) {
-      return e2 === this.get_property(ae) ? (N.critical("Attempting to create alias for existing People user - aborting."), -2) : this._requirePersonProcessing("posthog.alias") ? (F(t2) && (t2 = this.get_distinct_id()), e2 !== t2 ? (this._register_single(le, e2), this.capture("$create_alias", { alias: e2, distinct_id: t2 })) : (N.warn("alias matches current distinct_id - skipping api call."), this.identify(e2), -1)) : void 0;
-    }
-    set_config(e2) {
-      var t2, i2, r2, n2, s2 = z({}, this.config);
-      C(e2) && (K(this.config, ta(e2)), null === (t2 = this.persistence) || void 0 === t2 || t2.update_config(this.config, s2), this.sessionPersistence = "sessionStorage" === this.config.persistence || "memory" === this.config.persistence ? this.persistence : new ks(z(z({}, this.config), {}, { persistence: "sessionStorage" })), Jt.is_supported() && "true" === Jt.get("ph_debug") && (this.config.debug = true), this.config.debug && (_.DEBUG = true, N.info("set_config", JSON.stringify({ config: e2, oldConfig: s2, newConfig: z({}, this.config) }, null, 2))), null === (i2 = this.sessionRecording) || void 0 === i2 || i2.startIfEnabledOrStop(), null === (r2 = this.autocapture) || void 0 === r2 || r2.startIfEnabled(), null === (n2 = this.heatmaps) || void 0 === n2 || n2.startIfEnabled(), this.surveys.loadIfEnabled(), this._sync_opt_out_with_persistence());
-    }
-    startSessionRecording(e2) {
-      var t2 = true === e2, i2 = { sampling: t2 || !(null == e2 || !e2.sampling), linked_flag: t2 || !(null == e2 || !e2.linked_flag), url_trigger: t2 || !(null == e2 || !e2.url_trigger), event_trigger: t2 || !(null == e2 || !e2.event_trigger) };
-      if (Object.values(i2).some(Boolean)) {
-        var r2, n2, s2, o2, a2;
-        if (null === (r2 = this.sessionManager) || void 0 === r2 || r2.checkAndGetSessionAndWindowId(), i2.sampling) null === (n2 = this.sessionRecording) || void 0 === n2 || n2.overrideSampling();
-        if (i2.linked_flag) null === (s2 = this.sessionRecording) || void 0 === s2 || s2.overrideLinkedFlag();
-        if (i2.url_trigger) null === (o2 = this.sessionRecording) || void 0 === o2 || o2.overrideTrigger("url");
-        if (i2.event_trigger) null === (a2 = this.sessionRecording) || void 0 === a2 || a2.overrideTrigger("event");
-      }
-      this.set_config({ disable_session_recording: false });
-    }
-    stopSessionRecording() {
-      this.set_config({ disable_session_recording: true });
-    }
-    sessionRecordingStarted() {
-      var e2;
-      return !(null === (e2 = this.sessionRecording) || void 0 === e2 || !e2.started);
-    }
-    captureException(e2, t2) {
-      var i2 = new Error("PostHog syntheticException");
-      this.exceptions.sendExceptionEvent(z(z({}, Mi(((e3) => e3 instanceof Error)(e2) ? { error: e2, event: e2.message } : { event: e2 }, { syntheticException: i2 })), t2));
-    }
-    loadToolbar(e2) {
-      return this.toolbar.loadToolbar(e2);
-    }
-    get_property(e2) {
-      var t2;
-      return null === (t2 = this.persistence) || void 0 === t2 ? void 0 : t2.props[e2];
-    }
-    getSessionProperty(e2) {
-      var t2;
-      return null === (t2 = this.sessionPersistence) || void 0 === t2 ? void 0 : t2.props[e2];
-    }
-    toString() {
-      var e2, t2 = null !== (e2 = this.config.name) && void 0 !== e2 ? e2 : Qo;
-      return t2 !== Qo && (t2 = Qo + "." + t2), t2;
-    }
-    _isIdentified() {
-      var e2, t2;
-      return "identified" === (null === (e2 = this.persistence) || void 0 === e2 ? void 0 : e2.get_property(Le)) || "identified" === (null === (t2 = this.sessionPersistence) || void 0 === t2 ? void 0 : t2.get_property(Le));
-    }
-    _hasPersonProcessing() {
-      var e2, t2, i2, r2;
-      return !("never" === this.config.person_profiles || "identified_only" === this.config.person_profiles && !this._isIdentified() && P(this.getGroups()) && (null === (e2 = this.persistence) || void 0 === e2 || null === (t2 = e2.props) || void 0 === t2 || !t2[le]) && (null === (i2 = this.persistence) || void 0 === i2 || null === (r2 = i2.props) || void 0 === r2 || !r2[je]));
-    }
-    _shouldCapturePageleave() {
-      return true === this.config.capture_pageleave || "if_capture_pageview" === this.config.capture_pageleave && this.config.capture_pageview;
-    }
-    createPersonProfile() {
-      this._hasPersonProcessing() || this._requirePersonProcessing("posthog.createPersonProfile") && this.setPersonProperties({}, {});
-    }
-    _requirePersonProcessing(e2) {
-      return "never" === this.config.person_profiles ? (N.error(e2 + ' was called, but process_person is set to "never". This call will be ignored.'), false) : (this._register_single(je, true), true);
-    }
-    _sync_opt_out_with_persistence() {
-      var e2, t2, i2, r2, n2 = this.consent.isOptedOut(), s2 = this.config.opt_out_persistence_by_default, o2 = this.config.disable_persistence || n2 && !!s2;
-      (null === (e2 = this.persistence) || void 0 === e2 ? void 0 : e2.disabled) !== o2 && (null === (i2 = this.persistence) || void 0 === i2 || i2.set_disabled(o2));
-      (null === (t2 = this.sessionPersistence) || void 0 === t2 ? void 0 : t2.disabled) !== o2 && (null === (r2 = this.sessionPersistence) || void 0 === r2 || r2.set_disabled(o2));
-    }
-    opt_in_capturing(e2) {
-      var t2;
-      (this.consent.optInOut(true), this._sync_opt_out_with_persistence(), F(null == e2 ? void 0 : e2.captureEventName) || null != e2 && e2.captureEventName) && this.capture(null !== (t2 = null == e2 ? void 0 : e2.captureEventName) && void 0 !== t2 ? t2 : "$opt_in", null == e2 ? void 0 : e2.captureProperties, { send_instantly: true });
-      this.config.capture_pageview && this._captureInitialPageview();
-    }
-    opt_out_capturing() {
-      this.consent.optInOut(false), this._sync_opt_out_with_persistence();
-    }
-    has_opted_in_capturing() {
-      return this.consent.isOptedIn();
-    }
-    has_opted_out_capturing() {
-      return this.consent.isOptedOut();
-    }
-    clear_opt_in_out_capturing() {
-      this.consent.reset(), this._sync_opt_out_with_persistence();
-    }
-    _is_bot() {
-      return o ? zo(o, this.config.custom_blocked_useragents) : void 0;
-    }
-    _captureInitialPageview() {
-      a$1 && !this._initialPageviewCaptured && (this._initialPageviewCaptured = true, this.capture("$pageview", { title: a$1.title }, { send_instantly: true }));
-    }
-    debug(e2) {
-      false === e2 ? (null == t$1 || t$1.console.log("You've disabled debug mode."), localStorage && localStorage.removeItem("ph_debug"), this.set_config({ debug: false })) : (null == t$1 || t$1.console.log("You're now in debug mode. All calls to PostHog will be logged in your console.\nYou can disable this with `posthog.debug(false)`."), localStorage && localStorage.setItem("ph_debug", "true"), this.set_config({ debug: true }));
-    }
-    _runBeforeSend(e2) {
-      if (O(this.config.before_send)) return e2;
-      var t2 = x(this.config.before_send) ? this.config.before_send : [this.config.before_send], i2 = e2;
-      for (var r2 of t2) {
-        if (i2 = r2(i2), O(i2)) {
-          var n2 = "Event '".concat(e2.event, "' was rejected in beforeSend function");
-          return D(e2.event) ? N.warn("".concat(n2, ". This can cause unexpected behavior.")) : N.info(n2), null;
-        }
-        i2.properties && !P(i2.properties) || N.warn("Event '".concat(e2.event, "' has no properties after beforeSend function, this is likely an error."));
-      }
-      return i2;
-    }
-    getPageViewId() {
-      var e2;
-      return null === (e2 = this.pageViewManager._currentPageview) || void 0 === e2 ? void 0 : e2.pageViewId;
-    }
-    captureTraceFeedback(e2, t2) {
-      this.capture("$ai_feedback", { $ai_trace_id: String(e2), $ai_feedback_text: t2 });
-    }
-    captureTraceMetric(e2, t2, i2) {
-      this.capture("$ai_metric", { $ai_trace_id: String(e2), $ai_metric_name: t2, $ai_metric_value: String(i2) });
-    }
-  }
-  !function(e2, t2) {
-    for (var i2 = 0; i2 < t2.length; i2++) e2.prototype[t2[i2]] = ee(e2.prototype[t2[i2]]);
-  }(ra, ["identify"]);
-  var na, sa = (na = Ko[Qo] = new ra(), function() {
-    function e2() {
-      e2.done || (e2.done = true, Zo = false, Y(Ko, function(e3) {
-        e3._dom_loaded();
-      }));
-    }
-    null != a$1 && a$1.addEventListener ? "complete" === a$1.readyState ? e2() : oe(a$1, "DOMContentLoaded", e2, { capture: false }) : t$1 && N.error("Browser doesn't support `document.addEventListener` so PostHog couldn't be initialized");
-  }(), na);
-  function captureEvent$1(event, properties) {
-    setTimeout(() => {
-      sa.capture(event, properties);
-    }, 100);
+  function captureEvent(_event, _properties) {
   }
   function resolveDragons({
     game: game2,
@@ -6536,7 +2206,7 @@ if (g) {
       return;
     }
     if (!cardMatchesColor(dragonRun.color, newCard, tileDb)) {
-      captureEvent$1("dragon_run_finished", {
+      captureEvent("dragon_run_finished", {
         color: dragonRun.color,
         combo: dragonRun.combo
       });
@@ -6637,8 +2307,8 @@ if (g) {
   function shuffle(array, rng) {
     const shuffled = [...array];
     for (let i2 = shuffled.length - 1; i2 > 0; i2--) {
-      const j2 = Math.floor(rng.next() * (i2 + 1));
-      [shuffled[i2], shuffled[j2]] = [shuffled[j2], shuffled[i2]];
+      const j = Math.floor(rng.next() * (i2 + 1));
+      [shuffled[i2], shuffled[j]] = [shuffled[j], shuffled[i2]];
     }
     return shuffled;
   }
@@ -6704,8 +2374,8 @@ if (g) {
     for (let i2 = 0; i2 < currentTiles.length; i2++) {
       const tile1 = currentTiles[i2];
       if (usedTileIds.has(tile1.id)) continue;
-      for (let j2 = i2 + 1; j2 < currentTiles.length; j2++) {
-        const tile2 = currentTiles[j2];
+      for (let j = i2 + 1; j < currentTiles.length; j++) {
+        const tile2 = currentTiles[j];
         if (usedTileIds.has(tile2.id)) continue;
         if (cardsMatch(tile1.cardId, tile2.cardId)) {
           pairs.push([tile1, tile2]);
@@ -6818,7 +2488,7 @@ if (g) {
     }
     if (!continuesPhoenixRun(phoenixRun.number, newCardId)) {
       maybeStartsPhoenixRun(game2, phoenixCard);
-      captureEvent$1("phoenix_run_finished", {
+      captureEvent("phoenix_run_finished", {
         combo: phoenixRun.combo
       });
       return;
@@ -6868,9 +2538,9 @@ if (g) {
       (max, tile2) => Math.max(max, tile2.z),
       0
     );
-    for (let z2 = 1; z2 <= highestLevel; z2++) {
+    for (let z = 1; z <= highestLevel; z++) {
       const direction = Math.sign(bias);
-      const zTiles = tileDb.filterBy({ z: z2, deleted: false }).toSorted((a2, b2) => direction * (b2[axis] - a2[axis]));
+      const zTiles = tileDb.filterBy({ z, deleted: false }).toSorted((a2, b) => direction * (b[axis] - a2[axis]));
       for (const tile2 of zTiles) {
         const newTile = getNewTile(tileDb, tile2, axis, bias);
         if (!newTile) continue;
@@ -6894,9 +2564,9 @@ if (g) {
     const tiles2 = getFreeTiles(tileDb, game2);
     const pairs = [];
     for (let i2 = 0; i2 < tiles2.length; i2++) {
-      for (let j2 = i2 + 1; j2 < tiles2.length; j2++) {
+      for (let j = i2 + 1; j < tiles2.length; j++) {
         const tile1 = tiles2[i2];
-        const tile2 = tiles2[j2];
+        const tile2 = tiles2[j];
         if (!cardsMatch(tile1.cardId, tile2.cardId)) continue;
         pairs.push([tile1, tile2]);
       }
@@ -7197,25 +2867,25 @@ if (g) {
     db.update(tiles2);
     return db;
   }
-  function fullyOverlaps(tileDb, position, z2) {
+  function fullyOverlaps(tileDb, position, z) {
     const find = getFinder(tileDb, position);
-    const left = find(-1, 0, z2);
-    const right = find(1, 0, z2);
-    const top = find(0, -1, z2);
-    const bottom = find(0, 1, z2);
-    const topLeft = find(-1, -1, z2);
-    const topRight = find(1, -1, z2);
-    const bottomLeft = find(-1, 1, z2);
-    const bottomRight = find(1, 1, z2);
-    const center = find(0, 0, z2);
+    const left = find(-1, 0, z);
+    const right = find(1, 0, z);
+    const top = find(0, -1, z);
+    const bottom = find(0, 1, z);
+    const topLeft = find(-1, -1, z);
+    const topRight = find(1, -1, z);
+    const bottomLeft = find(-1, 1, z);
+    const bottomRight = find(1, 1, z);
+    const center = find(0, 0, z);
     return !!(center || left && right || top && bottom || topLeft && bottomRight || topRight && bottomLeft || topLeft && topRight && bottomLeft || topLeft && topRight && bottomRight || topLeft && bottomLeft && bottomRight || topRight && bottomLeft && bottomRight || topLeft && topRight && bottomLeft && bottomRight);
   }
-  function overlaps(tileDb, position, z2) {
+  function overlaps(tileDb, position, z) {
     const find = getFinder(tileDb, position);
     const area = [-1, 0, 1];
-    for (const x2 of area) {
+    for (const x of area) {
       for (const y2 of area) {
-        const tile = find(x2, y2, z2);
+        const tile = find(x, y2, z);
         if (tile) return tile;
       }
     }
@@ -7235,12 +2905,12 @@ if (g) {
     };
   }
   function getFinder(tileDb, position) {
-    return (x2 = 0, y2 = 0, z2 = 0) => {
+    return (x = 0, y2 = 0, z = 0) => {
       const tile = tileDb.filterBy({
         coord: coord({
-          x: position.x + x2,
+          x: position.x + x,
           y: position.y + y2,
-          z: position.z + z2
+          z: position.z + z
         })
       }).find((t2) => !t2.deleted);
       if (!tile) return null;
@@ -7321,7 +2991,7 @@ if (g) {
     return colors;
   }
   function cardMatchesColor(color2, cardId, tileDb) {
-    return a$2(color2, getColors(cardId, tileDb));
+    return a$1(color2, getColors(cardId, tileDb));
   }
   function jump({
     fromTile,
@@ -7365,10 +3035,10 @@ if (g) {
     }
     return false;
   }
-  function mapGet(map, x2, y2, z2) {
+  function mapGet(map, x, y2, z) {
     var _a, _b, _c, _d;
-    if (x2 < 0 || y2 < 0 || z2 < 0) return null;
-    return (_d = (_c = (_b = (_a = map[z2]) == null ? void 0 : _a[y2]) == null ? void 0 : _b[x2]) == null ? void 0 : _c.toString()) != null ? _d : null;
+    if (x < 0 || y2 < 0 || z < 0) return null;
+    return (_d = (_c = (_b = (_a = map[z]) == null ? void 0 : _a[y2]) == null ? void 0 : _b[x]) == null ? void 0 : _c.toString()) != null ? _d : null;
   }
   function mapGetWidth() {
     return RESPONSIVE_MAP[0][0].length;
@@ -7499,7 +3169,7 @@ if (g) {
   const jokers = [
     { id: "joker", suit: "joker", rank: "", colors: ["g", "r", "b", "k"], points: 8 }
   ];
-  const CARDS_BY_ID = c$2(
+  const CARDS_BY_ID = c$1(
     [
       ...bams,
       ...cracks,
@@ -7622,9 +3292,9 @@ if (g) {
   }
   function alpha(colorName, alpha2) {
     const r2 = Number.parseInt(colorName.slice(1, 3), 16);
-    const g3 = Number.parseInt(colorName.slice(3, 5), 16);
-    const b2 = Number.parseInt(colorName.slice(5, 7), 16);
-    return `rgba(${r2}, ${g3}, ${b2}, ${alpha2})`;
+    const g2 = Number.parseInt(colorName.slice(3, 5), 16);
+    const b = Number.parseInt(colorName.slice(5, 7), 16);
+    return `rgba(${r2}, ${g2}, ${b}, ${alpha2})`;
   }
   function getHueColor(hue) {
     return (shade) => color[colorize(hue, shade)];
@@ -7654,8 +3324,6 @@ if (g) {
       })
     });
   }
-  function captureEvent(_event, _properties) {
-  }
   const urlAlphabet = "useandom-26T198340PX75pxJACKVERYMINDBUSHWOLF_GQZbfghjklqvwyzrict";
   let nanoid = (size = 21) => {
     let id = "";
@@ -7683,7 +3351,7 @@ if (g) {
     const maxCards = Math.floor(DECK_CAPACITY$1 / 2);
     if (deck2.length <= maxCards) return deck2;
     return [...deck2].sort(
-      (a2, b2) => getMaterialPoints(b2.material) - getMaterialPoints(a2.material)
+      (a2, b) => getMaterialPoints(b.material) - getMaterialPoints(a2.material)
     ).slice(0, maxCards);
   }
   function createDeckState() {
@@ -7714,20 +3382,20 @@ if (g) {
   const MAX_DEAL_ATTEMPTS = 40;
   function positionsFromMap(map) {
     const positions = [];
-    for (let z2 = 0; z2 < map.length; z2++) {
-      const level = map[z2];
+    for (let z = 0; z < map.length; z++) {
+      const level = map[z];
       if (!level) continue;
       for (let y2 = 0; y2 < level.length; y2++) {
         const row = level[y2];
         if (!row) continue;
-        for (let x2 = 0; x2 < row.length; x2++) {
-          const id = mapGet(map, x2, y2, z2);
-          const prev = mapGet(map, x2 - 1, y2, z2);
-          const above = mapGet(map, x2, y2 - 1, z2);
+        for (let x = 0; x < row.length; x++) {
+          const id = mapGet(map, x, y2, z);
+          const prev = mapGet(map, x - 1, y2, z);
+          const above = mapGet(map, x, y2 - 1, z);
           const sameAsPrev = prev ? prev === id : false;
           const sameAsAbove = above ? above === id : false;
           if (id !== null && !sameAsPrev && !sameAsAbove) {
-            positions.push({ id, x: x2, y: y2, z: z2 });
+            positions.push({ id, x, y: y2, z });
           }
         }
       }
@@ -8008,8 +3676,8 @@ if (g) {
       rewards,
       tileItems: collection.flatMap(
         (cards, i2) => cards.flatMap(
-          (card, j2) => Array.from({ length: ITEM_POOL_SIZE }, (_2, k2) => ({
-            id: `${level}-${i2}-${j2}-${k2}`,
+          (card, j) => Array.from({ length: ITEM_POOL_SIZE }, (_, k) => ({
+            id: `${level}-${i2}-${j}-${k}`,
             cardId: card.id,
             type: "tile",
             cost: ITEM_COST + Math.floor((isSuit(card.id) ? 1 : level - 1) / 2)
@@ -8068,41 +3736,83 @@ if (g) {
   function boughtCount(run2, cardId) {
     return run2.items.filter((item) => item.cardId === cardId && !item.reward).length;
   }
-  function generateItems(run2, levels) {
-    var _a, _b, _c, _d;
-    const runId = run2.runId;
-    const round = ((_a = run2.freeze) == null ? void 0 : _a.round) || run2.round;
-    const rng = new a(`items-${runId}-${round}`);
-    const itemIds = new Set(run2.items.map((i2) => i2.id));
+  function remainingCopies(run2, cardId) {
+    return Math.max(0, MAX_COPIES_PER_CARD - boughtCount(run2, cardId));
+  }
+  function openedPool(run2, levels, round) {
+    const itemIds = new Set(run2.items.map((item) => item.id));
     const unlocked = unlockedLevel(round);
     const obtained = new Set(run2.items.map((item) => item.cardId));
-    const initialPool = levels.filter((l2) => l2.level <= unlocked).flatMap((l2) => {
-      const opened = l2.tileItems.some(
+    const unused = /* @__PURE__ */ new Map();
+    const any = /* @__PURE__ */ new Map();
+    const cardIds = [];
+    for (const level of levels) {
+      if (level.level > unlocked) continue;
+      const opened = level.tileItems.some(
         (item) => isSuit(item.cardId) || obtained.has(item.cardId)
       );
-      return opened ? l2.tileItems : [];
-    });
-    if (!initialPool.length) return [];
+      if (!opened) continue;
+      for (const item of level.tileItems) {
+        if (!any.has(item.cardId)) {
+          any.set(item.cardId, item);
+          cardIds.push(item.cardId);
+          unused.set(item.cardId, []);
+        }
+        if (!itemIds.has(item.id)) unused.get(item.cardId).push(item);
+      }
+    }
+    return { cardIds, unused, any };
+  }
+  function generateItems(run2, levels) {
+    var _a, _b, _c;
+    const runId = run2.runId;
+    const round = ((_a = run2.freeze) == null ? void 0 : _a.round) || run2.round;
     const reroll = ((_b = run2.freeze) == null ? void 0 : _b.reroll) || run2.reroll;
-    const start = ITEM_COUNT * reroll % initialPool.length;
-    const shuffled = shuffle(initialPool, rng).filter((item) => !itemIds.has(item.id));
-    const owned = /* @__PURE__ */ new Map();
-    for (const item of run2.items) {
-      if (item.reward) continue;
-      owned.set(item.cardId, ((_c = owned.get(item.cardId)) != null ? _c : 0) + 1);
+    const key = `${runId}-${round}-${reroll}`;
+    const pool = openedPool(run2, levels, round);
+    if (!pool.cardIds.length) return [];
+    if (run2.offerKey !== key) {
+      const rng = new a(`items-${key}`);
+      const picked = [];
+      for (const cardId of shuffle(pool.cardIds, rng)) {
+        if (picked.length >= ITEM_COUNT) break;
+        if (remainingCopies(run2, cardId) <= 0) continue;
+        picked.push(cardId);
+      }
+      run2.offerKey = key;
+      run2.offerIds = picked;
     }
     const items = [];
-    const seen = /* @__PURE__ */ new Set();
-    for (let step = 0; step < shuffled.length && items.length < ITEM_COUNT; step++) {
-      const item = shuffled[(start + step) % shuffled.length];
-      if (seen.has(item.id)) continue;
-      const count = (_d = owned.get(item.cardId)) != null ? _d : 0;
-      if (count >= MAX_COPIES_PER_CARD) continue;
-      seen.add(item.id);
-      owned.set(item.cardId, count + 1);
-      items.push(item);
+    for (const cardId of (_c = run2.offerIds) != null ? _c : []) {
+      const next = offerItem(run2, cardId, pool);
+      if (next) items.push(next);
     }
     return items;
+  }
+  function replaceBoughtOffer(run2, cardId) {
+    var _a, _b, _c;
+    const offer = run2.offerIds;
+    if (!offer) return;
+    const index = offer.indexOf(cardId);
+    if (index < 0) return;
+    const round = ((_a = run2.freeze) == null ? void 0 : _a.round) || run2.round;
+    const reroll = ((_b = run2.freeze) == null ? void 0 : _b.reroll) || run2.reroll;
+    const pool = openedPool(run2, getLevels(run2.runId), round);
+    const taken = new Set(offer.filter((id) => id !== cardId));
+    const rng = new a(`${run2.runId}-${round}-${reroll}-buy-${run2.items.length}`);
+    const order = shuffle(pool.cardIds, rng);
+    const next = (_c = order.find((id) => id !== cardId && !taken.has(id) && remainingCopies(run2, id) > 0)) != null ? _c : order.find((id) => !taken.has(id) && remainingCopies(run2, id) > 0);
+    if (!next || next === cardId) return;
+    const updated = offer.slice();
+    updated[index] = next;
+    run2.offerIds = updated;
+  }
+  function offerItem(run2, cardId, pool) {
+    const left = pool.unused.get(cardId);
+    if (left == null ? void 0 : left.length) return left[0];
+    const template = pool.any.get(cardId);
+    if (!template || remainingCopies(run2, cardId) <= 0) return template;
+    return { ...template, id: `${template.id}#${boughtCount(run2, cardId)}` };
   }
   function mergeCounts(count, path) {
     const order = ["bone", ...PATHS[path]];
@@ -8122,11 +3832,11 @@ if (g) {
     return newCount;
   }
   function getNextMaterials(tiles2, path) {
-    const count = c$1(tiles2, (tile) => tile.material);
+    const count = c(tiles2, (tile) => tile.material);
     count.bone = (count.bone || 0) + 1;
     const newCount = mergeCounts(count, path);
     const result = [];
-    for (const [material, count2] of t$2(newCount)) {
+    for (const [material, count2] of t$1(newCount)) {
       for (let i2 = 0; i2 < count2; i2++) {
         result.push(material);
       }
@@ -8153,7 +3863,7 @@ if (g) {
         updates[tile.id] = mat;
       }
     }
-    for (const [index, _2] of nextMaterials.entries()) {
+    for (const [index, _] of nextMaterials.entries()) {
       if (!currentMaterials[index]) adds = true;
     }
     return { adds, updates, removes };
@@ -8175,6 +3885,7 @@ if (g) {
       run2.items.push(reward ? { ...item, reward: true } : item);
       const id = nanoid();
       deck2.set(id, { id, material: "bone", cardId: item.cardId });
+      if (!reward) replaceBoughtOffer(run2, item.cardId);
     });
     if (!reward) {
       play("coin2");
@@ -8200,12 +3911,13 @@ if (g) {
         deck2.filterBy({ cardId: item.cardId }),
         path
       );
-      for (const [id, material] of t$2(updates)) {
+      for (const [id, material] of t$1(updates)) {
         deck2.set(id, { id, material, cardId: item.cardId });
       }
       for (const id of removes) {
         deck2.del(id);
       }
+      replaceBoughtOffer(run2, item.cardId);
     });
     play("coin2");
     captureEvent("tile_upgraded", { cardId: item.cardId });
@@ -8503,7 +4215,7 @@ if (g) {
     const index = board.entries.findIndex((entry) => entry.name === trimmed);
     if (index < 0) board.entries.push(next);
     else if (better(next, board.entries[index])) board.entries[index] = next;
-    board.entries.sort((a2, b2) => b2.round - a2.round || b2.points - a2.points || a2.name.localeCompare(b2.name));
+    board.entries.sort((a2, b) => b.round - a2.round || b.points - a2.points || a2.name.localeCompare(b.name));
     board.entries = board.entries.slice(0, MAX_ROWS);
     saveBoard(board);
     return board;
@@ -8512,7 +4224,7 @@ if (g) {
   const TILE_RATIO = 13 / 9;
   const DECK_CAPACITY = 163;
   let FONT = '"Microsoft YaHei", "PingFang SC", sans-serif';
-  const DICTS = { zh, en: en$1 };
+  const DICTS = { zh, en };
   let canvas;
   let ctx;
   let viewW = 390;
@@ -8592,7 +4304,7 @@ if (g) {
   function fill(template, vars) {
     return template.replace(
       /\{\{\s*(\w+)\s*\}\}/g,
-      (_2, key) => {
+      (_, key) => {
         var _a;
         return String((_a = vars[key]) != null ? _a : "");
       }
@@ -8628,17 +4340,17 @@ if (g) {
       var _a2, _b2;
       const touch = event.touches[0];
       if (!touch || !booted) return;
-      const x2 = (_a2 = touch.x) != null ? _a2 : touch.clientX;
+      const x = (_a2 = touch.x) != null ? _a2 : touch.clientX;
       const y2 = (_b2 = touch.y) != null ? _b2 : touch.clientY;
       const hit = [...hits].reverse().find(
-        (box) => x2 >= box.x && x2 <= box.x + box.w && y2 >= box.y && y2 <= box.y + box.h
+        (box) => x >= box.x && x <= box.x + box.w && y2 >= box.y && y2 <= box.y + box.h
       );
-      if (!hit && !upgradeItem && deckView && x2 >= deckView.x && x2 <= deckView.x + deckView.w && y2 >= deckView.y && y2 <= deckView.y + deckView.h) {
+      if (!hit && !upgradeItem && deckView && x >= deckView.x && x <= deckView.x + deckView.w && y2 >= deckView.y && y2 <= deckView.y + deckView.h) {
         deckDragging = true;
         deckLastY = y2;
         return;
       }
-      if (!hit && helpView && x2 >= helpView.x && x2 <= helpView.x + helpView.w && y2 >= helpView.y && y2 <= helpView.y + helpView.h) {
+      if (!hit && helpView && x >= helpView.x && x <= helpView.x + helpView.w && y2 >= helpView.y && y2 <= helpView.y + helpView.h) {
         helpDragging = true;
         deckLastY = y2;
         return;
@@ -8694,9 +4406,9 @@ if (g) {
       speedBytes = written;
       return;
     }
-    const dt2 = (now - speedStamp) / 1e3;
-    if (dt2 < 0.3) return;
-    const instant = Math.max(0, written - speedBytes) / dt2;
+    const dt = (now - speedStamp) / 1e3;
+    if (dt < 0.3) return;
+    const instant = Math.max(0, written - speedBytes) / dt;
     downloadSpeed = downloadSpeed > 0 ? downloadSpeed * 0.6 + instant * 0.4 : instant;
     speedStamp = now;
     speedBytes = written;
@@ -8849,21 +4561,21 @@ if (g) {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
   function frameBox() {
-    const x2 = Math.max(12, safeLeft);
+    const x = Math.max(12, safeLeft);
     const y2 = Math.max(12, safeTop);
     const right = Math.max(12, safeRight);
     const bottom = Math.max(12, safeBottom);
     return {
-      x: x2,
+      x,
       y: y2,
-      w: Math.max(80, viewW - x2 - right),
+      w: Math.max(80, viewW - x - right),
       h: Math.max(80, viewH - y2 - bottom)
     };
   }
   function sheet(maxWidth = 480) {
     const area = frameBox();
-    const w2 = Math.min(area.w, maxWidth);
-    return { x: area.x + (area.w - w2) / 2, y: area.y, w: w2, h: area.h };
+    const w = Math.min(area.w, maxWidth);
+    return { x: area.x + (area.w - w) / 2, y: area.y, w, h: area.h };
   }
   function grid(count, box, gap, cols) {
     const columns = Math.max(1, Math.min(count, cols));
@@ -8979,10 +4691,10 @@ if (g) {
     chosenBackground = (backgroundIndex() + 1) % BOARD_BACKGROUNDS;
     play("click");
   }
-  function drawBackgroundButton(x2, y2, w2, h2) {
-    if (w2 < 44 || h2 < 24) return;
+  function drawBackgroundButton(x, y2, w, h) {
+    if (w < 44 || h < 24) return;
     if (boardTutorialLines().length || game.endCondition) return;
-    button(x2, y2, w2, h2, text().common.background, cycleBoardBackground, "#2c5f8a");
+    button(x, y2, w, h, text().common.background, cycleBoardBackground, "#2c5f8a");
   }
   let coverCanvas = null;
   let coverKey = "";
@@ -9027,9 +4739,9 @@ if (g) {
   }
   function paintCover(image, shade) {
     const scale = Math.max(viewW / image.width, viewH / image.height);
-    const w2 = image.width * scale;
-    const h2 = image.height * scale;
-    paintImage(image, (viewW - w2) / 2, (viewH - h2) / 2, w2, h2);
+    const w = image.width * scale;
+    const h = image.height * scale;
+    paintImage(image, (viewW - w) / 2, (viewH - h) / 2, w, h);
     if (shade <= 0) return;
     ctx.fillStyle = `rgba(12,8,6,${shade})`;
     ctx.fillRect(0, 0, viewW, viewH);
@@ -9050,19 +4762,19 @@ if (g) {
     const copy = text();
     const buttonH = Math.min(64, Math.max(44, box.h * 0.1));
     const buttonW = box.w - 48;
-    const x2 = box.x + 24;
+    const x = box.x + 24;
     const y0 = box.y + box.h * 0.3;
     const gap = Math.min(buttonH + 18, box.h * 0.52 / 3);
-    menuButton(copy.common.play, "tiles/dragonr.webp", x2, y0, buttonW, buttonH, "#9c3b32", () => {
+    menuButton(copy.common.play, "tiles/dragonr.webp", x, y0, buttonW, buttonH, "#9c3b32", () => {
       view = "play";
       play("click");
     });
-    menuButton(copy.common.help, "tiles/dragonb.webp", x2, y0 + gap, buttonW, buttonH, "#2c80ef", () => {
+    menuButton(copy.common.help, "tiles/dragonb.webp", x, y0 + gap, buttonW, buttonH, "#2c80ef", () => {
       helpStep = 0;
       view = "help";
       play("click");
     });
-    menuButton(copy.settings.title, "tiles/dragong.webp", x2, y0 + gap * 2, buttonW, buttonH, "#3b9a36", () => {
+    menuButton(copy.settings.title, "tiles/dragong.webp", x, y0 + gap * 2, buttonW, buttonH, "#3b9a36", () => {
       view = "settings";
       play("click");
     });
@@ -9166,12 +4878,12 @@ if (g) {
       ctx.fillText(fill(copy.leaderboard.points, { points: entry.points }), box.x + box.w - 32, y2 + 34, box.w * 0.42);
     });
   }
-  function menuButton(label, icon, x2, y2, w2, h2, fillColor, onTap) {
-    button(x2, y2, w2, h2, label, onTap, fillColor);
+  function menuButton(label, icon, x, y2, w, h, fillColor, onTap) {
+    button(x, y2, w, h, label, onTap, fillColor);
     const image = images.get(icon);
-    const iconH = Math.min(44, h2 - 12);
+    const iconH = Math.min(44, h - 12);
     const iconW = iconH * (30 / 44);
-    if (image == null ? void 0 : image.width) paintImage(image, x2 + 14, y2 + (h2 - iconH) / 2, iconW, iconH);
+    if (image == null ? void 0 : image.width) paintImage(image, x + 14, y2 + (h - iconH) / 2, iconW, iconH);
   }
   function drawHelp() {
     var _a;
@@ -9226,11 +4938,11 @@ if (g) {
       play("click");
     }, helpStep >= steps.length - 1);
   }
-  function drawHelpBody(stage, x2, y2, w2) {
-    if (stage === "tiles") return drawHelpTiles(x2, y2, w2);
-    if (stage === "board") return drawHelpBoard(x2, y2, w2);
-    if (stage === "shop") return drawHelpShop(x2, y2, w2);
-    return drawHelpMaterials(x2, y2, w2);
+  function drawHelpBody(stage, x, y2, w) {
+    if (stage === "tiles") return drawHelpTiles(x, y2, w);
+    if (stage === "board") return drawHelpBoard(x, y2, w);
+    if (stage === "shop") return drawHelpShop(x, y2, w);
+    return drawHelpMaterials(x, y2, w);
   }
   function drawHelpBlock(index, y2, paint) {
     const motion = revealMotion(helpAt + 50 + index * 50, 400, -16);
@@ -9241,76 +4953,76 @@ if (g) {
     ctx.restore();
     return height;
   }
-  function drawHelpTiles(x2, y2, w2) {
+  function drawHelpTiles(x, y2, w) {
     const copy = text().tutorial;
     let cursor = y2;
-    cursor += drawHelpBlock(0, cursor, () => drawHelpParagraph(copy.tiles1, x2, cursor, w2)) + 16;
+    cursor += drawHelpBlock(0, cursor, () => drawHelpParagraph(copy.tiles1, x, cursor, w)) + 16;
     cursor += drawHelpBlock(1, cursor, () => {
-      const textH = drawHelpParagraph(copy.tiles2, x2, cursor, w2);
-      return textH + 8 + drawHelpPair(x2, cursor + textH + 8, w2, "bam8", "bam8");
+      const textH = drawHelpParagraph(copy.tiles2, x, cursor, w);
+      return textH + 8 + drawHelpPair(x, cursor + textH + 8, w, "bam8", "bam8");
     }) + 16;
     cursor += drawHelpBlock(2, cursor, () => {
-      const textH = drawHelpParagraph(copy.tiles3, x2, cursor, w2);
-      return textH + 8 + drawHelpFreeDiagram(x2, cursor + textH + 8, w2);
+      const textH = drawHelpParagraph(copy.tiles3, x, cursor, w);
+      return textH + 8 + drawHelpFreeDiagram(x, cursor + textH + 8, w);
     }) + 16;
     cursor += drawHelpBlock(3, cursor, () => {
-      const textH = drawHelpParagraph(copy.tiles4, x2, cursor, w2);
-      return textH + 8 + drawHelpScoreRow(x2, cursor + textH + 8, w2, copy.tiles5);
+      const textH = drawHelpParagraph(copy.tiles4, x, cursor, w);
+      return textH + 8 + drawHelpScoreRow(x, cursor + textH + 8, w, copy.tiles5);
     });
     return cursor - y2;
   }
-  function drawHelpBoard(x2, y2, w2) {
+  function drawHelpBoard(x, y2, w) {
     const copy = text().tutorial;
     let cursor = y2;
     const sections = [copy.board1, copy.board2, copy.board3];
     sections.forEach((source, index) => {
       cursor += drawHelpBlock(index, cursor, () => {
-        const textH = drawHelpParagraph(source, x2, cursor, w2);
+        const textH = drawHelpParagraph(source, x, cursor, w);
         const statY = cursor + textH + 8;
         if (index === 0) {
-          const col = Math.min(120, (w2 - 12) / 2);
-          drawStat(x2 + (w2 - col * 2 - 12) / 2, statY, col, text().common.points, "100", "bam", "help-points");
-          drawStat(x2 + (w2 - col * 2 - 12) / 2 + col + 12, statY, col, text().common.penalty, "100", "black", "help-time");
+          const col = Math.min(120, (w - 12) / 2);
+          drawStat(x + (w - col * 2 - 12) / 2, statY, col, text().common.points, "100", "bam", "help-points");
+          drawStat(x + (w - col * 2 - 12) / 2 + col + 12, statY, col, text().common.penalty, "100", "black", "help-time");
         } else if (index === 1) {
-          const col = Math.min(120, w2);
-          drawStat(x2 + (w2 - col) / 2, statY, col, text().common.coins, "3", "crack", "help-coins");
+          const col = Math.min(120, w);
+          drawStat(x + (w - col) / 2, statY, col, text().common.coins, "3", "crack", "help-coins");
         } else {
-          const col = Math.min(120, w2);
-          drawStat(x2 + (w2 - col) / 2, statY, col, text().common.moves, "4", "dot", "help-moves");
+          const col = Math.min(120, w);
+          drawStat(x + (w - col) / 2, statY, col, text().common.moves, "4", "dot", "help-moves");
         }
         return textH + 8 + 50;
       }) + 18;
     });
     return cursor - y2;
   }
-  function drawHelpShop(x2, y2, w2) {
+  function drawHelpShop(x, y2, w) {
     const copy = text().tutorial;
     let cursor = y2;
     cursor += drawHelpBlock(0, cursor, () => {
-      const textH = drawHelpParagraph(copy.shop1, x2, cursor, w2);
+      const textH = drawHelpParagraph(copy.shop1, x, cursor, w);
       const tileW = 40;
       const rowY = cursor + textH + 8;
       const gap = 28;
       const itemW = tileW + 8;
-      const left = x2 + (w2 - itemW * 2 - gap) / 2;
+      const left = x + (w - itemW * 2 - gap) / 2;
       const rowH = drawHelpOffer("bam1", 3, left, rowY, tileW);
       drawHelpOffer("dragonr", 3, left + itemW + gap, rowY, tileW);
       return textH + 8 + rowH;
     }) + 16;
     cursor += drawHelpBlock(1, cursor, () => {
-      const textH = drawHelpParagraph(copy.shop2, x2, cursor, w2);
-      return textH + 8 + drawHelpAction("dice", "bam", x2, cursor + textH + 8, w2);
+      const textH = drawHelpParagraph(copy.shop2, x, cursor, w);
+      return textH + 8 + drawHelpAction("dice", "bam", x, cursor + textH + 8, w);
     }) + 16;
     cursor += drawHelpBlock(2, cursor, () => {
-      const textH = drawHelpParagraph(copy.shop3, x2, cursor, w2);
-      return textH + 8 + drawHelpAction("snow", "dot", x2, cursor + textH + 8, w2);
+      const textH = drawHelpParagraph(copy.shop3, x, cursor, w);
+      return textH + 8 + drawHelpAction("snow", "dot", x, cursor + textH + 8, w);
     });
     return cursor - y2;
   }
-  function drawHelpMaterials(x2, y2, w2) {
+  function drawHelpMaterials(x, y2, w) {
     const copy = text();
     let cursor = y2;
-    cursor += drawHelpBlock(0, cursor, () => drawHelpParagraph(copy.tutorial.material1, x2, cursor, w2)) + 12;
+    cursor += drawHelpBlock(0, cursor, () => drawHelpParagraph(copy.tutorial.material1, x, cursor, w)) + 12;
     const rows = [
       ["b", "dot1", "topaz", "sapphire"],
       ["g", "dot1", "jade", "emerald"],
@@ -9318,41 +5030,41 @@ if (g) {
       ["k", "windw", "quartz", "obsidian"]
     ];
     rows.forEach((row, index) => {
-      cursor += drawHelpBlock(index + 1, cursor, () => drawHelpMaterial(x2, cursor, w2, row[0], row[1], row[2], row[3])) + 10;
+      cursor += drawHelpBlock(index + 1, cursor, () => drawHelpMaterial(x, cursor, w, row[0], row[1], row[2], row[3])) + 10;
     });
     return cursor - y2;
   }
-  function drawHelpMaterial(x2, y2, w2, color2, cardId, first, second) {
+  function drawHelpMaterial(x, y2, w, color2, cardId, first, second) {
     const copy = text();
     const hue = hueFromColor(color2);
     const tileW = 26;
     const tileH = tileW * TILE_RATIO;
     const textH = 18 + 4 + 36;
-    const h2 = Math.max(tileH, textH) + 20;
+    const h = Math.max(tileH, textH) + 20;
     ctx.fillStyle = alpha(getHueColor(hue)("60"), 0.2);
-    roundRect(ctx, x2, y2, w2, h2, 8);
+    roundRect(ctx, x, y2, w, h, 8);
     ctx.fill();
     ctx.fillStyle = getHueColor(hue)("40");
     ctx.textAlign = "left";
     ctx.textBaseline = "top";
     ctx.font = `18px ${FONT}`;
-    ctx.fillText(copy.color[color2], x2 + 12, y2 + 10, w2 * 0.45);
-    drawHelpParagraph(copy.tutorial.material[color2], x2 + 12, y2 + 32, w2 - tileW * 3 - 36, 14);
-    const tilesX = x2 + w2 - 12 - tileW * 3 - 12;
-    const tileY = y2 + (h2 - tileH) / 2;
+    ctx.fillText(copy.color[color2], x + 12, y2 + 10, w * 0.45);
+    drawHelpParagraph(copy.tutorial.material[color2], x + 12, y2 + 32, w - tileW * 3 - 36, 14);
+    const tilesX = x + w - 12 - tileW * 3 - 12;
+    const tileY = y2 + (h - tileH) / 2;
     ["bone", first, second].forEach((material, index) => {
       drawHelpTile(cardId, tilesX + index * (tileW + 6), tileY, tileW, material, 5);
     });
-    return h2;
+    return h;
   }
-  function drawHelpParagraph(source, x2, y2, w2, size = 16) {
+  function drawHelpParagraph(source, x, y2, w, size = 16) {
     ctx.font = `${size}px ${FONT}`;
     ctx.textAlign = "left";
     ctx.textBaseline = "top";
-    const lines = wrapTutorial(tutorialPieces(source), w2);
+    const lines = wrapTutorial(tutorialPieces(source), w);
     const lineH = size * 1.35;
     lines.forEach((line, index) => {
-      let cursor = x2;
+      let cursor = x;
       for (const piece of line.pieces) {
         ctx.fillStyle = piece.hue ? getHueColor(piece.hue)("40") : getHueColor("dot")("30");
         ctx.fillText(piece.text, cursor, y2 + index * lineH);
@@ -9361,10 +5073,10 @@ if (g) {
     });
     return Math.max(lineH, lines.length * lineH);
   }
-  function drawHelpTile(cardId, x2, y2, width, material = "bone", rotate = 0, highlight = false) {
+  function drawHelpTile(cardId, x, y2, width, material = "bone", rotate = 0, highlight = false) {
     const height = width * TILE_RATIO;
     ctx.save();
-    ctx.translate(x2 + width / 2, y2 + height / 2);
+    ctx.translate(x + width / 2, y2 + height / 2);
     ctx.rotate(rotate * Math.PI / 180);
     drawLooseTile(cardId, -width / 2, -height / 2, width, material);
     if (highlight) {
@@ -9375,18 +5087,18 @@ if (g) {
     }
     ctx.restore();
   }
-  function drawHelpPair(x2, y2, w2, left, right) {
+  function drawHelpPair(x, y2, w, left, right) {
     const tileW = 36;
     const gap = 14;
-    const origin = x2 + (w2 - tileW * 2 - gap) / 2;
+    const origin = x + (w - tileW * 2 - gap) / 2;
     drawHelpTile(left, origin, y2, tileW, "bone", -10);
     drawHelpTile(right, origin + tileW + gap, y2, tileW, "bone", 7);
     return tileW * TILE_RATIO;
   }
-  function drawHelpFreeDiagram(x2, y2, w2) {
-    const tileW = Math.min(34, (w2 - 8) / 4);
+  function drawHelpFreeDiagram(x, y2, w) {
+    const tileW = Math.min(34, (w - 8) / 4);
     const tileH = tileW * TILE_RATIO;
-    const left = x2 + (w2 - tileW * 4) / 2;
+    const left = x + (w - tileW * 4) / 2;
     const top = [["dot6", true], ["crack2", false], ["crack2", false], ["dot6", true]];
     top.forEach(([cardId, highlight], index) => drawHelpTile(cardId, left + index * tileW, y2, tileW, "bone", 0, highlight));
     const rowY = y2 + tileH;
@@ -9397,11 +5109,11 @@ if (g) {
     drawHelpTile("dot1", left + tileW * 3 - (tileW * 1.5 - side), rowY - (tileW - side), tileW, "bone", 0, true);
     return tileH * 2;
   }
-  function drawHelpScoreRow(x2, y2, w2, label) {
+  function drawHelpScoreRow(x, y2, w, label) {
     const tileW = 36;
     const gap = 12;
     const textW = 72;
-    const origin = x2 + (w2 - tileW * 2 - gap * 2 - textW) / 2;
+    const origin = x + (w - tileW * 2 - gap * 2 - textW) / 2;
     drawHelpTile("dot1", origin, y2, tileW, "bone", -10);
     drawHelpTile("dot1", origin + tileW + gap, y2, tileW, "bone", 7);
     ctx.fillStyle = getHueColor("dot")("40");
@@ -9411,39 +5123,39 @@ if (g) {
     ctx.fillText(label, origin + tileW * 2 + gap * 2, y2 + tileW * TILE_RATIO / 2);
     return tileW * TILE_RATIO;
   }
-  function drawHelpOffer(cardId, cost, x2, y2, tileW) {
+  function drawHelpOffer(cardId, cost, x, y2, tileW) {
     const tileH = tileW * TILE_RATIO;
     const side = tileH / 10;
     ctx.save();
-    ctx.translate(x2 + tileW / 2, y2 + tileH / 2);
+    ctx.translate(x + tileW / 2, y2 + tileH / 2);
     ctx.rotate(-4 * Math.PI / 180);
     drawTilePair(cardId, -40 / 2, -57.77777777777778 / 2, tileW);
     ctx.restore();
     const label = `$${cost}`;
     ctx.font = `13px ${FONT}`;
     const pillW = Math.max(28, ctx.measureText(label).width + 14);
-    drawCoinsPill(x2 + (tileW + side - pillW) / 2, y2 + tileH + side + 6, label);
+    drawCoinsPill(x + (tileW + side - pillW) / 2, y2 + tileH + side + 6, label);
     return tileH + side + 26;
   }
-  function drawHelpAction(kind, hue, x2, y2, w2) {
+  function drawHelpAction(kind, hue, x, y2, w) {
     const tileW = 40;
     const tileH = tileW * TILE_RATIO;
-    const left = x2 + (w2 - tileW) / 2;
+    const left = x + (w - tileW) / 2;
     drawShopIcon(left, y2, tileW, tileH, hue, kind);
     ctx.font = `13px ${FONT}`;
     const pillW = Math.max(28, ctx.measureText("$0").width + 14);
-    drawCoinsPill(x2 + (w2 - pillW) / 2, y2 + tileH + 8, "$0");
+    drawCoinsPill(x + (w - pillW) / 2, y2 + tileH + 8, "$0");
     return tileH + 28;
   }
-  function drawHueButton(x2, y2, w2, h2, label, hue, onTap, disabled = false) {
+  function drawHueButton(x, y2, w, h, label, hue, onTap, disabled = false) {
     const shade = getHueColor(hue);
     ctx.save();
     ctx.globalAlpha *= disabled ? 0.35 : 1;
-    const gradient = ctx.createLinearGradient(x2, y2, x2, y2 + h2);
+    const gradient = ctx.createLinearGradient(x, y2, x, y2 + h);
     gradient.addColorStop(0, alpha(shade("50"), 0.7));
     gradient.addColorStop(1, alpha(shade("40"), 0.95));
     ctx.fillStyle = gradient;
-    roundRect(ctx, x2, y2, w2, h2, 12);
+    roundRect(ctx, x, y2, w, h, 12);
     ctx.fill();
     ctx.strokeStyle = shade("30");
     ctx.lineWidth = 1;
@@ -9452,9 +5164,9 @@ if (g) {
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.font = `16px ${FONT}`;
-    ctx.fillText(label, x2 + w2 / 2, y2 + h2 / 2, w2 - 12);
+    ctx.fillText(label, x + w / 2, y2 + h / 2, w - 12);
     ctx.restore();
-    if (!disabled) hits.push({ x: x2, y: y2, w: w2, h: h2, onTap });
+    if (!disabled) hits.push({ x, y: y2, w, h, onTap });
   }
   function drawSettings() {
     const copy = text();
@@ -9695,7 +5407,6 @@ if (g) {
     const badgeX = top.x + top.w - badgeW;
     const backgroundX = top.x + closeW + gap + restartW + gap;
     drawBackgroundButton(backgroundX, y2, Math.min(64, badgeX - gap - backgroundX), btnH);
-    if (!game.endCondition) button(top.x, y2 + btnH + 8, 64, btnH, copy.common.quickClear, quickClear, "#5c4d8a");
     const badgeY = top.y + Math.max(0, (top.h - 48) / 2) + 20;
     drawRoundBadge(badgeX, badgeY, badgeW, round);
     const pad = 8;
@@ -9719,10 +5430,6 @@ if (g) {
     button(box.x, box.y + btnH + gap, box.w / 2 - gap / 2, btnH, copy.settings.restart, retryRound, "#9c3b32");
     drawBackgroundButton(box.x + box.w / 2 + gap / 2, box.y + btnH + gap, box.w / 2 - gap / 2, btnH);
     let y2 = box.y + btnH * 2 + gap + 10;
-    if (!game.endCondition) {
-      button(box.x, y2, box.w, btnH, copy.common.quickClear, quickClear, "#5c4d8a");
-      y2 += btnH + gap;
-    }
     const badgeW = Math.min(box.w, 140);
     const badgeY = y2;
     drawRoundBadge(box.x, badgeY, badgeW, round);
@@ -9737,112 +5444,112 @@ if (g) {
     if (step === 5) noteTutorialFocus({ x: box.x, y: pointY, w: colW, h: pointH }, () => drawPointTime(box.x, pointY, colW));
     if (step === 6 || step === 7) noteTutorialFocus({ x: box.x, y: coinY, w: colW, h: coinH }, () => drawCoinMoves(box.x, coinY, colW));
   }
-  function drawPointTime(x2, y2, w2) {
+  function drawPointTime(x, y2, w) {
     const copy = text();
     const round = getRoundFor(run);
     const timeValue = game.time * round.timerPoints;
     const shownTime = Math.floor(timeValue);
     let cursor = y2;
-    cursor += drawStat(x2, cursor, w2, copy.common.points, String(game.points), "bam", "points") + 6;
-    cursor += drawStat(x2, cursor, w2, game.pause ? copy.common.paused : copy.common.penalty, String(shownTime), "black", "time", {
+    cursor += drawStat(x, cursor, w, copy.common.points, String(game.points), "bam", "points") + 6;
+    cursor += drawStat(x, cursor, w, game.pause ? copy.common.paused : copy.common.penalty, String(shownTime), "black", "time", {
       bar: timeValue - shownTime,
       glow: game.pause ? "paused" : void 0
     });
     return cursor - y2;
   }
-  function drawCoinMoves(x2, y2, w2) {
+  function drawCoinMoves(x, y2, w) {
     const copy = text();
     const urgency = moveUrgency();
     const moveHue = urgency === "urgent" ? "crack" : urgency === "normal" ? "dot" : "bone";
     let cursor = y2;
-    cursor += drawStat(x2, cursor, w2, copy.common.coins, String(game.coins), "crack", "coins") + 6;
-    cursor += drawStat(x2, cursor, w2, copy.common.moves, String(countMoves()), moveHue, `moves-${moveHue}`, {
+    cursor += drawStat(x, cursor, w, copy.common.coins, String(game.coins), "crack", "coins") + 6;
+    cursor += drawStat(x, cursor, w, copy.common.moves, String(countMoves()), moveHue, `moves-${moveHue}`, {
       glow: urgency === "normal" ? void 0 : urgency
     });
     return cursor - y2;
   }
-  function drawRoundBadge(x2, y2, w2, round) {
+  function drawRoundBadge(x, y2, w, round) {
     const titleH = 22;
     const valueH = 26;
-    const h2 = titleH + valueH;
+    const h = titleH + valueH;
     const dot = getHueColor("dot");
     ctx.save();
-    roundRect(ctx, x2, y2, w2, h2, 8);
+    roundRect(ctx, x, y2, w, h, 8);
     ctx.clip();
     ctx.fillStyle = dot("30");
-    ctx.fillRect(x2, y2, w2, titleH);
+    ctx.fillRect(x, y2, w, titleH);
     ctx.fillStyle = dot("90");
-    ctx.fillRect(x2, y2 + titleH, w2, valueH);
+    ctx.fillRect(x, y2 + titleH, w, valueH);
     ctx.fillStyle = dot("90");
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.font = `14px ${FONT}`;
-    ctx.fillText(roundTitle(run.round), x2 + w2 / 2, y2 + titleH / 2, w2 - 8);
+    ctx.fillText(roundTitle(run.round), x + w / 2, y2 + titleH / 2, w - 8);
     ctx.fillStyle = dot("30");
     ctx.font = `bold 18px ${FONT}`;
-    ctx.fillText(String(round.pointObjective), x2 + w2 / 2, y2 + titleH + valueH / 2, w2 - 12);
+    ctx.fillText(String(round.pointObjective), x + w / 2, y2 + titleH + valueH / 2, w - 12);
     ctx.restore();
     ctx.strokeStyle = dot("30");
     ctx.lineWidth = 2;
-    roundRect(ctx, x2 + 1, y2 + 1, w2 - 2, h2 - 2, 7);
+    roundRect(ctx, x + 1, y2 + 1, w - 2, h - 2, 7);
     ctx.stroke();
   }
-  function drawStat(x2, y2, w2, label, value, hue, key, extra) {
+  function drawStat(x, y2, w, label, value, hue, key, extra) {
     const labelH = 18;
     const pillH = 28;
-    const h2 = labelH + 4 + pillH;
+    const h = labelH + 4 + pillH;
     const started = statClock(key, value);
     const elapsed = performance.now() - started;
     const pop = easeInOut(Math.min(1, elapsed / STAT_ANIM));
-    if ((extra == null ? void 0 : extra.glow) === "paused") drawUrgencyGlow(x2 + w2 / 2, y2 + h2 / 2, "paused");
-    if ((extra == null ? void 0 : extra.glow) && extra.glow !== "paused") drawUrgencyGlow(x2 + w2, y2 + h2, extra.glow);
+    if ((extra == null ? void 0 : extra.glow) === "paused") drawUrgencyGlow(x + w / 2, y2 + h / 2, "paused");
+    if ((extra == null ? void 0 : extra.glow) && extra.glow !== "paused") drawUrgencyGlow(x + w, y2 + h, extra.glow);
     ctx.save();
     ctx.globalAlpha = 0.8 + 0.2 * pop;
-    ctx.translate(x2 + w2 / 2, y2 + h2 / 2 - 5 * (1 - pop));
+    ctx.translate(x + w / 2, y2 + h / 2 - 5 * (1 - pop));
     ctx.scale(1.1 - 0.1 * pop, 1.1 - 0.1 * pop);
-    ctx.translate(-w2 / 2, -50 / 2);
+    ctx.translate(-w / 2, -50 / 2);
     const shade = getHueColor(hue);
     ctx.save();
     ctx.globalAlpha = 1;
     ctx.fillStyle = shade("90");
-    roundRect(ctx, 0, 0, w2, labelH, 6);
+    roundRect(ctx, 0, 0, w, labelH, 6);
     ctx.fill();
     ctx.restore();
     ctx.fillStyle = shade("30");
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.font = `14px ${FONT}`;
-    ctx.fillText(label, w2 / 2, labelH / 2, w2 - 8);
-    drawPill(0, labelH + 4, w2, pillH, hue, value, started, extra == null ? void 0 : extra.bar);
+    ctx.fillText(label, w / 2, labelH / 2, w - 8);
+    drawPill(0, labelH + 4, w, pillH, hue, value, started, extra == null ? void 0 : extra.bar);
     ctx.restore();
-    return h2;
+    return h;
   }
-  function drawPill(x2, y2, w2, h2, hue, value, started, bar) {
+  function drawPill(x, y2, w, h, hue, value, started, bar) {
     const shade = getHueColor(hue);
     ctx.save();
-    roundRect(ctx, x2, y2, w2, h2, 8);
+    roundRect(ctx, x, y2, w, h, 8);
     ctx.clip();
-    const gradient = ctx.createLinearGradient(x2, y2, x2, y2 + h2);
+    const gradient = ctx.createLinearGradient(x, y2, x, y2 + h);
     gradient.addColorStop(0, alpha(shade("50"), 0.8));
     gradient.addColorStop(1, alpha(shade("40"), 0.9));
     ctx.fillStyle = gradient;
-    ctx.fillRect(x2, y2, w2, h2);
+    ctx.fillRect(x, y2, w, h);
     if (bar && bar > 0) {
       ctx.fillStyle = "#f3a04e";
-      ctx.fillRect(x2, y2, w2 * Math.min(1, bar), h2);
+      ctx.fillRect(x, y2, w * Math.min(1, bar), h);
     }
     ctx.restore();
     ctx.strokeStyle = shade("30");
     ctx.lineWidth = 1;
-    roundRect(ctx, x2 + 0.5, y2 + 0.5, w2 - 1, h2 - 1, 8);
+    roundRect(ctx, x + 0.5, y2 + 0.5, w - 1, h - 1, 8);
     ctx.stroke();
     ctx.strokeStyle = alpha(shade("30"), 0.18);
     ctx.lineWidth = 3;
-    roundRect(ctx, x2 - 1.5, y2 - 1.5, w2 + 3, h2 + 3, 10);
+    roundRect(ctx, x - 1.5, y2 - 1.5, w + 3, h + 3, 10);
     ctx.stroke();
-    drawFallingValue(value, x2 + w2 / 2, y2 + h2 / 2, w2 - 12, started);
+    drawFallingValue(value, x + w / 2, y2 + h / 2, w - 12, started);
   }
-  function drawFallingValue(value, x2, y2, maxW, started) {
+  function drawFallingValue(value, x, y2, maxW, started) {
     ctx.save();
     ctx.fillStyle = "#fffaf3";
     ctx.textAlign = "left";
@@ -9850,7 +5557,7 @@ if (g) {
     ctx.font = "bold 18px " + FONT;
     const width = ctx.measureText(value).width;
     const scale = width > maxW ? maxW / width : 1;
-    ctx.translate(x2, y2);
+    ctx.translate(x, y2);
     ctx.scale(scale, scale);
     let cursor = -width / 2;
     const chars = [...value];
@@ -9877,17 +5584,17 @@ if (g) {
     });
     ctx.restore();
   }
-  function drawUrgencyGlow(x2, y2, kind) {
+  function drawUrgencyGlow(x, y2, kind) {
     const wave = Math.sin(Math.PI * (performance.now() % 1500) / 1500);
     const radius = 110 * (0.9 + 0.1 * wave);
     const strength = kind === "urgent" ? 0.3 : kind === "mild" ? 0.1 : 0.2;
     const color2 = kind === "urgent" ? getHueColor("crack")("60") : kind === "paused" ? getHueColor("black")("60") : getHueColor("bone")("60");
-    const gradient = ctx.createRadialGradient(x2, y2, 0, x2, y2, radius);
+    const gradient = ctx.createRadialGradient(x, y2, 0, x, y2, radius);
     gradient.addColorStop(0, alpha(color2, strength * (1 - wave)));
     gradient.addColorStop(1, alpha(color2, 0));
     ctx.fillStyle = gradient;
     ctx.beginPath();
-    ctx.arc(x2, y2, radius, 0, Math.PI * 2);
+    ctx.arc(x, y2, radius, 0, Math.PI * 2);
     ctx.fill();
   }
   function countMoves() {
@@ -10062,7 +5769,7 @@ if (g) {
   }
   function spawnWind(direction) {
     for (let i2 = 0; i2 < 48; i2++) {
-      const z2 = Math.random();
+      const z = Math.random();
       let vx = (Math.random() - 0.5) * 40;
       let vy = 40 + Math.random() * 70;
       if (direction === "n") vy = -(90 + Math.random() * 110);
@@ -10081,23 +5788,23 @@ if (g) {
         vx,
         vy,
         life: 0,
-        max: 1e3 + (1 - z2) * 1e3,
-        size: 4 + z2 * 8,
-        alpha: 0.25 + z2 * 0.55
+        max: 1e3 + (1 - z) * 1e3,
+        size: 4 + z * 8,
+        alpha: 0.25 + z * 0.55
       });
     }
     if (specks.length > 80) specks.splice(0, specks.length - 80);
   }
   function drawSpecks() {
     const now = performance.now();
-    const dt2 = speckClock ? Math.min(0.05, (now - speckClock) / 1e3) : 0.016;
+    const dt = speckClock ? Math.min(0.05, (now - speckClock) / 1e3) : 0.016;
     speckClock = now;
     ctx.save();
     for (let i2 = specks.length - 1; i2 >= 0; i2--) {
       const speck = specks[i2];
-      speck.life += dt2 * 1e3;
-      speck.x += speck.vx * dt2;
-      speck.y += speck.vy * dt2;
+      speck.life += dt * 1e3;
+      speck.x += speck.vx * dt;
+      speck.y += speck.vy * dt;
       if (speck.life >= speck.max) {
         specks.splice(i2, 1);
         continue;
@@ -10173,14 +5880,14 @@ if (g) {
     if (tile.coins) drawScorePill(`+${tile.coins}`, cx, scoreY, "#d94b44");
     ctx.restore();
   }
-  function drawScorePill(label, x2, y2, fill2) {
+  function drawScorePill(label, x, y2, fill2) {
     const width = ctx.measureText(label).width + 16;
     const height = 22;
     ctx.fillStyle = fill2;
-    roundRect(ctx, x2 - width / 2, y2 - height / 2, width, height, 11);
+    roundRect(ctx, x - width / 2, y2 - height / 2, width, height, 11);
     ctx.fill();
     ctx.fillStyle = "#fffaf3";
-    ctx.fillText(label, x2, y2);
+    ctx.fillText(label, x, y2);
   }
   function drawComboBanner() {
     const dragon = game.dragonRun;
@@ -10266,7 +5973,7 @@ if (g) {
       var _a2;
       return ((_a2 = animations[tile.id]) == null ? void 0 : _a2.name) === "deleted";
     }).map((tile) => ({ tile, box: place(tile, metrics), fading: true }));
-    const shown = [...alive, ...fading].sort((a2, b2) => a2.box.z - b2.box.z);
+    const shown = [...alive, ...fading].sort((a2, b) => a2.box.z - b.box.z);
     for (const item of shown) {
       if (item.fading) {
         drawPop(item.tile, item.box);
@@ -10306,36 +6013,36 @@ if (g) {
     }
     return `tiles/${tile.cardId}.webp`;
   }
-  function traceTileSide(x2, y2, w2, h2, radius, depth) {
+  function traceTileSide(x, y2, w, h, radius, depth) {
     ctx.beginPath();
-    ctx.moveTo(x2, y2 + radius);
-    ctx.lineTo(x2, y2 + h2 - radius);
-    ctx.quadraticCurveTo(x2, y2 + h2, x2 + depth, y2 + h2 + depth);
-    ctx.lineTo(x2 + w2 - radius + depth, y2 + h2 + depth);
-    ctx.arc(x2 + w2 - radius + depth, y2 + h2 - radius + depth, radius, Math.PI / 2, 0, true);
-    ctx.lineTo(x2 + w2 + depth, y2 + depth + radius);
-    ctx.quadraticCurveTo(x2 + w2 + depth, y2 + depth, x2 + w2, y2);
-    ctx.lineTo(x2 + radius, y2);
-    ctx.arc(x2 + radius, y2 + radius, radius, -Math.PI / 2, Math.PI, true);
+    ctx.moveTo(x, y2 + radius);
+    ctx.lineTo(x, y2 + h - radius);
+    ctx.quadraticCurveTo(x, y2 + h, x + depth, y2 + h + depth);
+    ctx.lineTo(x + w - radius + depth, y2 + h + depth);
+    ctx.arc(x + w - radius + depth, y2 + h - radius + depth, radius, Math.PI / 2, 0, true);
+    ctx.lineTo(x + w + depth, y2 + depth + radius);
+    ctx.quadraticCurveTo(x + w + depth, y2 + depth, x + w, y2);
+    ctx.lineTo(x + radius, y2);
+    ctx.arc(x + radius, y2 + radius, radius, -Math.PI / 2, Math.PI, true);
     ctx.closePath();
   }
-  function traceBottomSide(x2, y2, w2, h2, radius, depth) {
+  function traceBottomSide(x, y2, w, h, radius, depth) {
     ctx.beginPath();
-    ctx.moveTo(x2, y2 + h2 - radius);
-    ctx.quadraticCurveTo(x2, y2 + h2, x2 + depth, y2 + h2 + depth);
-    ctx.lineTo(x2 + w2 - radius + depth, y2 + h2 + depth);
-    ctx.arc(x2 + w2 - radius + depth, y2 + h2 - radius + depth, radius, Math.PI / 2, 0, true);
-    ctx.lineTo(x2 + w2, y2 + h2 - radius);
-    ctx.arc(x2 + w2 - radius, y2 + h2 - radius, radius, 0, Math.PI / 2);
-    ctx.lineTo(x2 + radius, y2 + h2);
-    ctx.arc(x2 + radius, y2 + h2 - radius, radius, Math.PI / 2, Math.PI);
+    ctx.moveTo(x, y2 + h - radius);
+    ctx.quadraticCurveTo(x, y2 + h, x + depth, y2 + h + depth);
+    ctx.lineTo(x + w - radius + depth, y2 + h + depth);
+    ctx.arc(x + w - radius + depth, y2 + h - radius + depth, radius, Math.PI / 2, 0, true);
+    ctx.lineTo(x + w, y2 + h - radius);
+    ctx.arc(x + w - radius, y2 + h - radius, radius, 0, Math.PI / 2);
+    ctx.lineTo(x + radius, y2 + h);
+    ctx.arc(x + radius, y2 + h - radius, radius, Math.PI / 2, Math.PI);
     ctx.closePath();
   }
   const tileBlocks = /* @__PURE__ */ new Map();
   let tileBlockFailed = false;
-  function paintTileBlock(w2, h2, material) {
-    const dw = Math.max(1, Math.round(w2));
-    const dh = Math.max(1, Math.round(h2));
+  function paintTileBlock(w, h, material) {
+    const dw = Math.max(1, Math.round(w));
+    const dh = Math.max(1, Math.round(h));
     const depth = dh / 10;
     const radius = Math.max(2, Math.min(dw / 10, dh / 2));
     const key = `${material}:${dw}x${dh}@${dpr}`;
@@ -10363,40 +6070,40 @@ if (g) {
     tileBlocks.set(key, block);
     return block;
   }
-  function drawTileBlock(x2, y2, w2, h2, material, fade = 1) {
-    const depth = h2 / 10;
-    const radius = Math.max(2, Math.min(w2 / 10, h2 / 2));
+  function drawTileBlock(x, y2, w, h, material, fade = 1) {
+    const depth = h / 10;
+    const radius = Math.max(2, Math.min(w / 10, h / 2));
     const hue = hueFromMaterial(material);
     const shade = getHueColor(hue);
     const shiny = isShiny(material);
     ctx.save();
-    const side = ctx.createLinearGradient(x2, y2, x2 + w2 + depth, y2 + h2 + depth);
+    const side = ctx.createLinearGradient(x, y2, x + w + depth, y2 + h + depth);
     side.addColorStop(0, shade(shiny ? "10" : "50"));
     side.addColorStop(0.5, shade(shiny ? "10" : "50"));
     side.addColorStop(0.52, shade(shiny ? "20" : "60"));
     side.addColorStop(1, shade(shiny ? "30" : "70"));
     ctx.globalAlpha = Math.min(1, opacity(material) * 1.7) * fade;
     ctx.fillStyle = side;
-    traceTileSide(x2, y2, w2, h2, radius, depth);
+    traceTileSide(x, y2, w, h, radius, depth);
     ctx.fill();
-    const bottom = ctx.createLinearGradient(x2, y2 + h2, x2, y2 + h2 + depth);
+    const bottom = ctx.createLinearGradient(x, y2 + h, x, y2 + h + depth);
     bottom.addColorStop(0, shade(shiny ? "20" : "50"));
     bottom.addColorStop(1, shade(shiny ? "10" : "30"));
     ctx.fillStyle = bottom;
-    traceBottomSide(x2, y2, w2, h2, radius, depth);
+    traceBottomSide(x, y2, w, h, radius, depth);
     ctx.fill();
-    const face = ctx.createLinearGradient(x2, y2 + h2, x2 + w2, y2);
+    const face = ctx.createLinearGradient(x, y2 + h, x + w, y2);
     face.addColorStop(0, shade(shiny ? "20" : "80"));
     face.addColorStop(0.5, shade(shiny ? "30" : "90"));
     face.addColorStop(1, shade(shiny ? "30" : "90"));
     ctx.globalAlpha = opacity(material) * fade;
     ctx.fillStyle = face;
-    roundRect(ctx, x2, y2, w2, h2, radius);
+    roundRect(ctx, x, y2, w, h, radius);
     ctx.fill();
     ctx.globalAlpha = fade;
     ctx.strokeStyle = shade(shiny ? "60" : material === "bone" ? "90" : "80");
     ctx.lineWidth = 1;
-    roundRect(ctx, x2 + 0.5, y2 + 0.5, w2 - 1, h2 - 1, radius);
+    roundRect(ctx, x + 0.5, y2 + 0.5, w - 1, h - 1, radius);
     ctx.stroke();
     ctx.restore();
     return { depth, radius };
@@ -10573,11 +6280,11 @@ if (g) {
     for (const fall of settlementFalls) {
       const elapsed = (now + fall.delay) % fall.duration;
       const t2 = elapsed / fall.duration;
-      const x2 = fall.startX + (fall.endX - fall.startX) * t2;
+      const x = fall.startX + (fall.endX - fall.startX) * t2;
       const y2 = viewH * 1.1 * t2;
       ctx.save();
       ctx.globalAlpha *= t2 < 0.5 ? t2 / 0.5 * 0.7 : 0.7;
-      ctx.translate(x2 + width / 2, y2 + width * TILE_RATIO / 2);
+      ctx.translate(x + width / 2, y2 + width * TILE_RATIO / 2);
       ctx.rotate(fall.rotation * t2 * Math.PI / 180);
       drawLooseTile(fall.cardId, -width / 2, -(width * TILE_RATIO) / 2, width);
       ctx.restore();
@@ -10589,71 +6296,71 @@ if (g) {
     const eased = bounceEase(Math.min(1, t2));
     return { y: distance * (1 - eased), scale: 0.8 + 0.2 * eased, alpha: eased };
   }
-  function drawRevealText(label, x2, y2, w2, size, hue, shade, start, duration, distance) {
+  function drawRevealText(label, x, y2, w, size, hue, shade, start, duration, distance) {
     const motion = revealMotion(start, duration, distance);
     ctx.save();
     ctx.globalAlpha *= motion.alpha;
-    ctx.translate(x2 + w2 / 2, y2 + size / 2 + motion.y);
+    ctx.translate(x + w / 2, y2 + size / 2 + motion.y);
     ctx.scale(motion.scale, motion.scale);
     ctx.fillStyle = getHueColor(hue)(shade);
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.font = `${size}px ${FONT}`;
-    ctx.fillText(label, 0, 0, w2);
+    ctx.fillText(label, 0, 0, w);
     ctx.restore();
   }
   function detailCardHeight(rows) {
     return 24 + rows * 26 + Math.max(0, rows - 1) * 8;
   }
-  function drawDetailCard(x2, y2, w2, hue, rows, start) {
-    const h2 = detailCardHeight(rows.length);
+  function drawDetailCard(x, y2, w, hue, rows, start) {
+    const h = detailCardHeight(rows.length);
     const motion = revealMotion(start, 400, -30);
     const shade = getHueColor(hue);
     ctx.save();
     ctx.globalAlpha *= motion.alpha;
-    ctx.translate(x2 + w2 / 2, y2 + h2 / 2 + motion.y);
+    ctx.translate(x + w / 2, y2 + h / 2 + motion.y);
     ctx.scale(motion.scale, motion.scale);
-    ctx.translate(-(w2 / 2), -(h2 / 2));
-    const gradient = ctx.createLinearGradient(0, 0, w2, 0);
+    ctx.translate(-(w / 2), -(h / 2));
+    const gradient = ctx.createLinearGradient(0, 0, w, 0);
     gradient.addColorStop(0, alpha(shade("50"), 0.4));
     gradient.addColorStop(1, alpha(shade("50"), 0.2));
     ctx.fillStyle = gradient;
-    roundRect(ctx, 0, 0, w2, h2, 8);
+    roundRect(ctx, 0, 0, w, h, 8);
     ctx.fill();
     ctx.strokeStyle = alpha(shade("40"), 0.2);
     ctx.lineWidth = 1;
     ctx.stroke();
     ctx.font = `16px ${FONT}`;
     ctx.textBaseline = "middle";
-    const valueX = Math.min(w2 * 0.72, Math.max(...rows.map((row) => ctx.measureText(row.label).width)) + 44);
+    const valueX = Math.min(w * 0.72, Math.max(...rows.map((row) => ctx.measureText(row.label).width)) + 44);
     rows.forEach((row, index) => {
       const rowY = 12 + index * 34 + 13;
       ctx.textAlign = "left";
       ctx.fillStyle = shade("40");
       ctx.fillText(row.label, 12, rowY, Math.max(20, valueX - 20));
       ctx.fillStyle = shade("30");
-      ctx.fillText(row.value, valueX, rowY, Math.max(20, w2 - valueX - 12));
+      ctx.fillText(row.value, valueX, rowY, Math.max(20, w - valueX - 12));
     });
     ctx.restore();
-    return h2;
+    return h;
   }
-  function drawRevealButton(x2, y2, columnW, label, hue, start, onTap) {
+  function drawRevealButton(x, y2, columnW, label, hue, start, onTap) {
     ctx.font = `18px ${FONT}`;
-    const w2 = Math.min(columnW, Math.max(168, ctx.measureText(label).width + 48));
-    const h2 = 48;
+    const w = Math.min(columnW, Math.max(168, ctx.measureText(label).width + 48));
+    const h = 48;
     const motion = revealMotion(start, 200, 24);
-    const left = x2 + (columnW - w2) / 2;
+    const left = x + (columnW - w) / 2;
     const shade = getHueColor(hue);
     ctx.save();
     ctx.globalAlpha *= motion.alpha;
-    ctx.translate(left + w2 / 2, y2 + h2 / 2 + motion.y);
+    ctx.translate(left + w / 2, y2 + h / 2 + motion.y);
     ctx.scale(motion.scale, motion.scale);
-    ctx.translate(-(w2 / 2), -24);
-    const gradient = ctx.createLinearGradient(0, 0, 0, h2);
+    ctx.translate(-(w / 2), -24);
+    const gradient = ctx.createLinearGradient(0, 0, 0, h);
     gradient.addColorStop(0, alpha(shade("50"), 0.7));
     gradient.addColorStop(1, alpha(shade("40"), 0.9));
     ctx.fillStyle = gradient;
-    roundRect(ctx, 0, 0, w2, h2, 16);
+    roundRect(ctx, 0, 0, w, h, 16);
     ctx.fill();
     ctx.strokeStyle = shade("30");
     ctx.lineWidth = 1;
@@ -10662,10 +6369,10 @@ if (g) {
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.font = `18px ${FONT}`;
-    ctx.fillText(label, w2 / 2, h2 / 2, w2 - 20);
+    ctx.fillText(label, w / 2, h / 2, w - 20);
     ctx.restore();
     if (motion.alpha > 0.4) {
-      hits.push({ x: left, y: y2 + motion.y, w: w2, h: h2, onTap });
+      hits.push({ x: left, y: y2 + motion.y, w, h, onTap });
     }
   }
   function nextStage() {
@@ -10684,18 +6391,6 @@ if (g) {
     });
     if (rankName) rankEntries = publishScore(rankName, standing().round, standing().points).entries;
     play("click");
-  }
-  function quickClear() {
-    if (run.stage !== "game" || game.endCondition) return;
-    const round = getRoundFor(run);
-    const penalty = getPenalty(game.time, round);
-    batch(() => {
-      const needed = round.pointObjective + penalty;
-      if (game.points < needed) game.points = needed;
-      game.pause = true;
-      game.endCondition = "empty-board";
-    });
-    play("won");
   }
   function retryRound() {
     batch(() => {
@@ -10717,7 +6412,7 @@ if (g) {
       return rewardItems;
     }
     const rng = new a(key);
-    rewardCatalog = shuffle(T$1(level.tileItems, (item) => item.cardId), rng);
+    rewardCatalog = shuffle(T(level.tileItems, (item) => item.cardId), rng);
     rewardItems = rewardCatalog.slice(0, level.rewards);
     return rewardItems;
   }
@@ -10811,35 +6506,35 @@ if (g) {
     ctx.globalAlpha *= Math.max(1e-3, motion.alpha);
     ctx.translate(0, motion.y);
     const columnW = Math.min(520, area.w);
-    const x2 = area.x + (area.w - columnW) / 2;
+    const x = area.x + (area.w - columnW) / 2;
     let y2 = area.y + 4;
     const title = (level == null ? void 0 : level.rewards) === 1 ? `${copy.runReward.title} ${copy.runReward.subtitle}` : copy.runReward.title;
     ctx.fillStyle = getHueColor("dot")("40");
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.font = `26px ${FONT}`;
-    ctx.fillText(title, x2 + columnW / 2, y2 + 16, columnW);
+    ctx.fillText(title, x + columnW / 2, y2 + 16, columnW);
     y2 += 36;
     ctx.fillStyle = getHueColor("dot")("50");
     ctx.font = `22px ${FONT}`;
     const heading = (level == null ? void 0 : level.rewards) === 1 && picked[0] ? rewardLabel(picked[0].cardId) : copy.suit[suit];
-    ctx.fillText(heading, x2 + columnW / 2, y2 + 14, columnW);
+    ctx.fillText(heading, x + columnW / 2, y2 + 14, columnW);
     y2 += 36;
-    y2 += drawRewardTiles(x2, y2, columnW, rewardCatalog, new Set(picked.map((item) => item.cardId))) + 12;
+    y2 += drawRewardTiles(x, y2, columnW, rewardCatalog, new Set(picked.map((item) => item.cardId))) + 12;
     const explanation = suit in copy.tileDetails.explanation ? plain(copy.tileDetails.explanation[suit]) : "";
     ctx.fillStyle = getHueColor("dot")("30");
-    wrapText(explanation, x2, y2, columnW, 22, "16px", getHueColor("dot")("30"));
+    wrapText(explanation, x, y2, columnW, 22, "16px", getHueColor("dot")("30"));
     const lines = Math.max(1, explanation.split("\n").length + Math.floor(explanation.length / 28));
     y2 += lines * 22 + 12;
     const sandboxBottom = area.y + area.h - 68;
     if (sandboxDb && sandboxGame && y2 < sandboxBottom - 40) {
-      drawSandbox(x2, y2, columnW, sandboxBottom - y2);
+      drawSandbox(x, y2, columnW, sandboxBottom - y2);
     }
     ctx.restore();
     const count = sandboxStarted ? Math.max(0, 3 - Math.floor((performance.now() - sandboxStarted) / 1e3)) : 3;
     const ready = count === 0 || !!(sandboxGame == null ? void 0 : sandboxGame.endCondition);
     if (ready) {
-      drawRevealButton(x2, area.y + area.h - 56, columnW, copy.common.goToShop, "dot", sandboxStarted + 200, () => {
+      drawRevealButton(x, area.y + area.h - 56, columnW, copy.common.goToShop, "dot", sandboxStarted + 200, () => {
         batch(() => {
           for (const item of picked) buyTile({ run, item, deck, reward: true });
           run.stage = "shop";
@@ -10847,7 +6542,7 @@ if (g) {
         play("click");
       });
     } else {
-      drawRewardTip(x2, area.y + area.h - 48, columnW, copy.runReward.solvePuzzle, count);
+      drawRewardTip(x, area.y + area.h - 48, columnW, copy.runReward.solvePuzzle, count);
     }
   }
   function drawRewardPaper() {
@@ -10857,7 +6552,7 @@ if (g) {
       ctx.fillRect(0, 0, viewW, viewH);
     } else {
       for (let y2 = 0; y2 < viewH; y2 += image.height) {
-        for (let x2 = 0; x2 < viewW; x2 += image.width) paintImage(image, x2, y2, image.width, image.height);
+        for (let x = 0; x < viewW; x += image.width) paintImage(image, x, y2, image.width, image.height);
       }
     }
     const wash = ctx.createLinearGradient(0, 0, 0, viewH);
@@ -10866,18 +6561,18 @@ if (g) {
     ctx.fillStyle = wash;
     ctx.fillRect(0, 0, viewW, viewH);
   }
-  function drawRewardTiles(x2, y2, w2, items, selected) {
+  function drawRewardTiles(x, y2, w, items, selected) {
     if (!items.length) return 0;
     const gap = 8;
-    const columns = Math.max(1, Math.min(items.length, Math.floor(w2 / 48)));
-    const tileW = Math.min(44, (w2 - gap * (columns - 1)) / columns);
+    const columns = Math.max(1, Math.min(items.length, Math.floor(w / 48)));
+    const tileW = Math.min(44, (w - gap * (columns - 1)) / columns);
     const tileH = tileW * TILE_RATIO;
     const rows = Math.ceil(items.length / columns);
     items.forEach((item, index) => {
       const col = index % columns;
       const row = Math.floor(index / columns);
       const rowW = Math.min(columns, items.length - row * columns) * tileW + (Math.min(columns, items.length - row * columns) - 1) * gap;
-      const left = x2 + (w2 - rowW) / 2;
+      const left = x + (w - rowW) / 2;
       const wave = Math.sin((performance.now() / 1e3 + index) % 4 / 4 * Math.PI);
       const lifted = selected.has(item.cardId);
       ctx.save();
@@ -10889,7 +6584,7 @@ if (g) {
     });
     return rows * tileH + (rows - 1) * gap;
   }
-  function drawRewardTip(x2, y2, w2, label, count) {
+  function drawRewardTip(x, y2, w, label, count) {
     const jump2 = Math.sin(performance.now() / 1e3 * Math.PI * 2) * 5;
     const opacity2 = count >= 3 ? 0.6 : count === 2 ? 0.4 : 0.2;
     ctx.save();
@@ -10898,29 +6593,29 @@ if (g) {
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.font = `18px ${FONT}`;
-    ctx.fillText(`↑ ${label}`, x2 + w2 / 2, y2 + jump2, w2);
+    ctx.fillText(`↑ ${label}`, x + w / 2, y2 + jump2, w);
     ctx.restore();
   }
-  function drawSandbox(x2, y2, w2, h2) {
+  function drawSandbox(x, y2, w, h) {
     if (!sandboxDb || !sandboxGame) return;
     const shade = getHueColor("dot");
     ctx.fillStyle = alpha(shade("30"), 0.1);
-    roundRect(ctx, x2, y2, w2, h2, 8);
+    roundRect(ctx, x, y2, w, h, 8);
     ctx.fill();
     const pad = 16;
     const header = 56;
-    const innerW = w2 - pad * 2;
-    const fitted = Math.min(innerW / (4 + TILE_RATIO / 10), Math.max(8, h2 - header - 8) / (TILE_RATIO * 2.1));
+    const innerW = w - pad * 2;
+    const fitted = Math.min(innerW / (4 + TILE_RATIO / 10), Math.max(8, h - header - 8) / (TILE_RATIO * 2.1));
     const tileW = Math.max(8, Math.min(48, fitted));
     const tileH = tileW * TILE_RATIO;
     const side = tileH / 10;
     const spanW = tileW * 4 + side;
     const spanH = tileH * 2 + side;
-    const originX = x2 + (w2 - spanW) / 2 + side;
-    const originY = y2 + header + Math.max(0, (h2 - header - spanH) / 2) + side;
-    drawStat(x2 + 12, y2 + 6, Math.min(120, w2 * 0.4), text().common.points, String(sandboxGame.points), "bam", "sandbox-points");
+    const originX = x + (w - spanW) / 2 + side;
+    const originY = y2 + header + Math.max(0, (h - header - spanH) / 2) + side;
+    drawStat(x + 12, y2 + 6, Math.min(120, w * 0.4), text().common.points, String(sandboxGame.points), "bam", "sandbox-points");
     if (sandboxSuit === "rabbit") {
-      drawStat(x2 + w2 - Math.min(120, w2 * 0.4) - 12, y2 + 8, Math.min(120, w2 * 0.4), text().common.coins, String(sandboxGame.coins), "crack", "sandbox-coins");
+      drawStat(x + w - Math.min(120, w * 0.4) - 12, y2 + 8, Math.min(120, w * 0.4), text().common.coins, String(sandboxGame.coins), "crack", "sandbox-coins");
     }
     const placeOf = (tile) => ({
       x: originX + tile.x * tileW / 2 - tile.z * side,
@@ -10934,7 +6629,7 @@ if (g) {
       var _a;
       return ((_a = animations[tile.id]) == null ? void 0 : _a.name) === "deleted";
     }).map((tile) => ({ tile, box: placeOf(tile), fading: true }));
-    const shown = [...alive, ...fading].sort((a2, b2) => a2.box.z - b2.box.z);
+    const shown = [...alive, ...fading].sort((a2, b) => a2.box.z - b.box.z);
     const shadows2 = getActiveShadows(sandboxDb);
     for (const item of shown) {
       if (item.fading) {
@@ -10965,18 +6660,18 @@ if (g) {
     if (!result) return;
     const win = result === "win";
     ctx.fillStyle = alpha(getHueColor(win ? "bam" : "crack")("40"), 0.8);
-    roundRect(ctx, x2, y2, w2, h2, 8);
+    roundRect(ctx, x, y2, w, h, 8);
     ctx.fill();
-    hits.push({ x: x2, y: y2, w: w2, h: h2, onTap: () => {
+    hits.push({ x, y: y2, w, h, onTap: () => {
     } });
     ctx.fillStyle = getHueColor(win ? "bam" : "crack")("90");
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.font = `22px ${FONT}`;
-    ctx.fillText(sandboxResultText(result), x2 + w2 / 2, y2 + h2 / 2 - 28, w2 - 24);
+    ctx.fillText(sandboxResultText(result), x + w / 2, y2 + h / 2 - 28, w - 24);
     const label = text().runReward.playAgain;
-    const bw = Math.min(180, w2 - 32);
-    button(x2 + (w2 - bw) / 2, y2 + h2 / 2 + 8, bw, 40, label, () => resetSandbox(), win ? "#043a03" : "#3b0306");
+    const bw = Math.min(180, w - 32);
+    button(x + (w - bw) / 2, y2 + h / 2 + 8, bw, 40, label, () => resetSandbox(), win ? "#043a03" : "#3b0306");
   }
   function sandboxResult() {
     if (!sandboxGame) return "";
@@ -11027,26 +6722,26 @@ if (g) {
     ctx.save();
     ctx.globalCompositeOperation = "hard-light";
     for (let y2 = 0; y2 < viewH; y2 += image.height) {
-      for (let x2 = 0; x2 < viewW; x2 += image.width) paintImage(image, x2, y2, image.width, image.height);
+      for (let x = 0; x < viewW; x += image.width) paintImage(image, x, y2, image.width, image.height);
     }
     ctx.restore();
   }
-  function drawShopItems(x2, y2, w2) {
+  function drawShopItems(x, y2, w) {
     var _a;
     const copy = text();
     const items = generateItems(run, getRunLevels(run.runId)).filter((item) => item == null ? void 0 : item.cardId);
     const frozen = !!((_a = run.freeze) == null ? void 0 : _a.active);
     const count = items.length + 2;
     const pad = 10;
-    let gap = w2 > 560 ? 14 : 8;
-    let slotW = (w2 - pad * 2 - gap * (count - 1)) / count;
+    let gap = w > 560 ? 14 : 8;
+    let slotW = (w - pad * 2 - gap * (count - 1)) / count;
     if (slotW < 34) {
       gap = 4;
-      slotW = (w2 - pad * 2 - gap * (count - 1)) / count;
+      slotW = (w - pad * 2 - gap * (count - 1)) / count;
     }
     slotW = Math.min(60, Math.max(28, slotW));
     const rowW = count * slotW + (count - 1) * gap;
-    const rowX = x2 + (w2 - rowW) / 2;
+    const rowX = x + (w - rowW) / 2;
     const tileW = Math.min(46, (slotW - 2) / (1 + TILE_RATIO / 10));
     const tileH = tileW * TILE_RATIO;
     const pairH = tileH * 1.1;
@@ -11055,17 +6750,17 @@ if (g) {
     const rowY = y2 + pad + titleH + 14;
     const areaH = rowY - y2 + rowH + pad;
     ctx.fillStyle = alpha(getHueColor("crack")("70"), 0.3);
-    roundRect(ctx, x2, y2, w2, areaH, 12);
+    roundRect(ctx, x, y2, w, areaH, 12);
     ctx.fill();
     ctx.fillStyle = getHueColor("crack")("30");
     ctx.textAlign = "left";
     ctx.textBaseline = "middle";
     ctx.font = `16px ${FONT}`;
-    ctx.fillText(copy.shop.buyTiles, x2 + pad, y2 + pad + titleH / 2, w2 * 0.42);
+    ctx.fillText(copy.shop.buyTiles, x + pad, y2 + pad + titleH / 2, w * 0.42);
     ctx.font = `13px ${FONT}`;
     const money = `$${run.money}`;
     const pillW = Math.max(32, ctx.measureText(money).width + 14);
-    const right = x2 + w2 - pad;
+    const right = x + w - pad;
     drawCoinsPill(right - pillW, y2 + pad + (titleH - 18) / 2, money);
     ctx.fillStyle = getHueColor("crack")("30");
     ctx.textAlign = "right";
@@ -11075,6 +6770,8 @@ if (g) {
     items.forEach((item, index) => {
       const same = deck.filterBy({ cardId: item.cardId });
       const upgrading = getCard(item.cardId).colors.some((color2) => getNextMaterial(same, color2) !== "bone");
+      const remain = remainingCopies(run, item.cardId);
+      const stocked = remain > 0 && !run.items.some((owned) => owned.id === item.id);
       drawShopSlot({
         id: item.id,
         index,
@@ -11084,12 +6781,15 @@ if (g) {
         h: rowH,
         tileW,
         pairH,
-        disabled: frozen || item.cost > run.money || deck.size >= DECK_CAPACITY,
+        disabled: frozen || !stocked || item.cost > run.money || deck.size >= DECK_CAPACITY,
         frozen,
         selected: (upgradeItem == null ? void 0 : upgradeItem.id) === item.id,
-        pulse: upgrading && !frozen,
+        pulse: upgrading && !frozen && stocked,
         cost: item.cost,
-        onTap: () => onShopItem(item),
+        remain,
+        onTap: () => {
+          if (stocked) onShopItem(item);
+        },
         spotlight: run.tutorialStep === 1 && index === 0,
         paint: (left, top, fade) => drawTilePair(item.cardId, left, top, tileW, "bone", fade)
       });
@@ -11117,6 +6817,22 @@ if (g) {
     action(0, "reroll", "bam", "dice", REROLL_COST, run.money < REROLL_COST, false, () => rerollShop(), run.tutorialStep === 2);
     action(1, "freeze", "dot", "snow", 0, false, frozen, () => freezeShop(), run.tutorialStep === 3);
     return areaH;
+  }
+  function drawRemainBadge(right, y2, count) {
+    const label = `剩${count}`;
+    ctx.save();
+    ctx.font = `bold 10px ${FONT}`;
+    const width = ctx.measureText(label).width + 8;
+    const height = 14;
+    const x = right - width;
+    ctx.fillStyle = "rgba(18,12,8,0.82)";
+    roundRect(ctx, x, y2, width, height, 7);
+    ctx.fill();
+    ctx.fillStyle = "#fff3c4";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(label, x + width / 2, y2 + height / 2);
+    ctx.restore();
   }
   function drawShopSlot(slot) {
     const bob = shopBob(slot.index);
@@ -11147,17 +6863,18 @@ if (g) {
     const pillW = Math.max(28, ctx.measureText(cost).width + 14);
     drawCoinsPill(slot.x + (slot.w - pillW) / 2, slot.y + slot.pairH + 8, cost);
     ctx.restore();
+    if (slot.remain != null) drawRemainBadge(slot.x + slot.w, slot.y, slot.remain);
     hits.push({ x: slot.x, y: slot.y, w: slot.w, h: slot.h, onTap: slot.onTap });
     if (!slot.spotlight) return;
     noteTutorialFocus({ x: slot.x - 4, y: slot.y - 8, w: slot.w + 8, h: slot.h + 10 }, () => {
       drawShopSlot({ ...slot, spotlight: false });
     });
   }
-  function drawOwnedDeck(x2, y2, w2, h2) {
-    if (h2 < 36) return;
+  function drawOwnedDeck(x, y2, w, h) {
+    if (h < 36) return;
     const copy = text();
     ctx.fillStyle = alpha(getHueColor("dot")("70"), 0.3);
-    roundRect(ctx, x2, y2, w2, h2, 12);
+    roundRect(ctx, x, y2, w, h, 12);
     ctx.fill();
     const pad = 10;
     ctx.fillStyle = getHueColor("dot")("30");
@@ -11166,11 +6883,11 @@ if (g) {
     ctx.font = `16px ${FONT}`;
     ctx.fillText(
       `${copy.common.yourDeck} (${deck.all.length * 2} / ${DECK_CAPACITY})`,
-      x2 + pad,
+      x + pad,
       y2 + 18,
-      w2 - pad * 2
+      w - pad * 2
     );
-    const view2 = { x: x2 + pad, y: y2 + 34, w: w2 - pad * 2, h: Math.max(0, h2 - 44) };
+    const view2 = { x: x + pad, y: y2 + 34, w: w - pad * 2, h: Math.max(0, h - 44) };
     deckView = view2;
     const owned = sortedDeckTiles();
     if (!owned.length || view2.h < 8) {
@@ -11227,10 +6944,10 @@ if (g) {
         if (!(suit in order)) order[suit] = index;
       }
     });
-    return [...deck.all].sort((a2, b2) => {
+    return [...deck.all].sort((a2, b) => {
       var _a, _b;
       const left = getCard(a2.cardId);
-      const right = getCard(b2.cardId);
+      const right = getCard(b.cardId);
       const orderDelta = ((_a = order[left.suit]) != null ? _a : 99) - ((_b = order[right.suit]) != null ? _b : 99);
       if (orderDelta !== 0) return orderDelta;
       if (left.suit !== right.suit) return left.suit < right.suit ? -1 : 1;
@@ -11238,14 +6955,14 @@ if (g) {
       return left.rank < right.rank ? -1 : 1;
     });
   }
-  function drawTilePair(cardId, x2, y2, width, material = "bone", fade = 1) {
+  function drawTilePair(cardId, x, y2, width, material = "bone", fade = 1) {
     const side = width * TILE_RATIO / 10;
-    drawLooseTile(cardId, x2 + side, y2 + side, width, material, fade);
-    drawLooseTile(cardId, x2, y2, width, material, fade);
+    drawLooseTile(cardId, x + side, y2 + side, width, material, fade);
+    drawLooseTile(cardId, x, y2, width, material, fade);
   }
-  function drawShopIcon(x2, y2, tileW, tileH, hue, kind) {
+  function drawShopIcon(x, y2, tileW, tileH, hue, kind) {
     const size = Math.min(tileW, 45);
-    const ix = x2 + (tileW - size) / 2;
+    const ix = x + (tileW - size) / 2;
     const iy = y2 + Math.max(0, (tileH - size) / 2);
     const shade = getHueColor(hue);
     const gradient = ctx.createLinearGradient(ix, iy, ix, iy + size);
@@ -11312,16 +7029,16 @@ if (g) {
     }
     ctx.restore();
   }
-  function drawCoinsPill(x2, y2, label) {
+  function drawCoinsPill(x, y2, label) {
     const crack = getHueColor("crack");
     ctx.font = `13px ${FONT}`;
-    const w2 = Math.max(28, ctx.measureText(label).width + 14);
-    const h2 = 18;
-    const gradient = ctx.createLinearGradient(x2, y2, x2, y2 + h2);
+    const w = Math.max(28, ctx.measureText(label).width + 14);
+    const h = 18;
+    const gradient = ctx.createLinearGradient(x, y2, x, y2 + h);
     gradient.addColorStop(0, alpha(crack("50"), 0.85));
     gradient.addColorStop(1, alpha(crack("40"), 0.95));
     ctx.fillStyle = gradient;
-    roundRect(ctx, x2, y2, w2, h2, 9);
+    roundRect(ctx, x, y2, w, h, 9);
     ctx.fill();
     ctx.strokeStyle = crack("30");
     ctx.lineWidth = 1;
@@ -11329,16 +7046,16 @@ if (g) {
     ctx.fillStyle = crack("90");
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText(label, x2 + w2 / 2, y2 + h2 / 2);
-    return w2;
+    ctx.fillText(label, x + w / 2, y2 + h / 2);
+    return w;
   }
-  function drawBoneButton(x2, y2, w2, h2, label, onTap) {
+  function drawBoneButton(x, y2, w, h, label, onTap) {
     const shade = getHueColor("bone");
-    const gradient = ctx.createLinearGradient(x2, y2, x2, y2 + h2);
+    const gradient = ctx.createLinearGradient(x, y2, x, y2 + h);
     gradient.addColorStop(0, alpha(shade("60"), 0.9));
     gradient.addColorStop(1, alpha(shade("50"), 0.98));
     ctx.fillStyle = gradient;
-    roundRect(ctx, x2, y2, w2, h2, 10);
+    roundRect(ctx, x, y2, w, h, 10);
     ctx.fill();
     ctx.strokeStyle = shade("30");
     ctx.lineWidth = 1;
@@ -11347,8 +7064,8 @@ if (g) {
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.font = `18px ${FONT}`;
-    ctx.fillText(label, x2 + w2 / 2, y2 + h2 / 2, w2 - 16);
-    hits.push({ x: x2, y: y2, w: w2, h: h2, onTap });
+    ctx.fillText(label, x + w / 2, y2 + h / 2, w - 16);
+    hits.push({ x, y: y2, w, h, onTap });
   }
   function shopBob(index) {
     const phase = ((performance.now() / 1e3 - index) % 4 + 4) % 4;
@@ -11408,23 +7125,23 @@ if (g) {
     const gap = 6;
     const markW = 16;
     const total = materials.length * tileW + (materials.length - 1) * (gap * 2 + markW);
-    let x2 = (viewW - total) / 2;
+    let x = (viewW - total) / 2;
     materials.forEach((material, index) => {
       if (index > 0) {
         ctx.fillStyle = getHueColor("bone")("10");
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
         ctx.font = `22px ${FONT}`;
-        ctx.fillText(index === materials.length - 1 ? "=" : "+", x2 + gap + markW / 2, y2 + tileH / 2);
-        x2 += gap * 2 + markW;
+        ctx.fillText(index === materials.length - 1 ? "=" : "+", x + gap + markW / 2, y2 + tileH / 2);
+        x += gap * 2 + markW;
       }
       ctx.save();
-      ctx.translate(x2 + tileW / 2, y2 + tileH / 2);
+      ctx.translate(x + tileW / 2, y2 + tileH / 2);
       ctx.rotate(5 * Math.PI / 180);
       ctx.translate(-32 / 2, -46.22222222222222 / 2);
       drawLooseTile("dot1", 0, 0, tileW, material);
       ctx.restore();
-      x2 += tileW;
+      x += tileW;
     });
   }
   function onShopItem(item) {
@@ -11448,20 +7165,20 @@ if (g) {
     const colors = getCard(item.cardId).colors;
     const cols = viewW >= 360 ? 2 : 1;
     const rows = Math.ceil(colors.length / cols);
-    const w2 = Math.min(440, viewW - 32);
-    const h2 = Math.min(viewH - 32, 108 + rows * 60 + 64);
-    const x2 = (viewW - w2) / 2;
-    const y2 = Math.max(16, (viewH - h2) / 2);
-    hits.push({ x: x2, y: y2, w: w2, h: h2, onTap: () => {
+    const w = Math.min(440, viewW - 32);
+    const h = Math.min(viewH - 32, 108 + rows * 60 + 64);
+    const x = (viewW - w) / 2;
+    const y2 = Math.max(16, (viewH - h) / 2);
+    hits.push({ x, y: y2, w, h, onTap: () => {
     } });
-    panel(x2, y2, w2, h2);
+    panel(x, y2, w, h);
     ctx.fillStyle = "#3a2a1a";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.font = `24px ${FONT}`;
-    ctx.fillText(copy.shop.upgrade.title, x2 + w2 / 2, y2 + 36, w2 - 24);
+    ctx.fillText(copy.shop.upgrade.title, x + w / 2, y2 + 36, w - 24);
     const same = deck.filterBy({ cardId: item.cardId });
-    const gridBox = { x: x2 + 16, y: y2 + 64, w: w2 - 32, h: rows * 60 };
+    const gridBox = { x: x + 16, y: y2 + 64, w: w - 32, h: rows * 60 };
     const cells = grid(colors.length, gridBox, 8, cols);
     colors.forEach((color2, index) => {
       const material = getNextMaterial(same, color2);
@@ -11476,8 +7193,8 @@ if (g) {
         upgradeItem = null;
       }, "#3b9a36");
     });
-    const bw = Math.min(140, w2 - 32);
-    button(x2 + (w2 - bw) / 2, y2 + h2 - 56, bw, 44, copy.common.close, () => {
+    const bw = Math.min(140, w - 32);
+    button(x + (w - bw) / 2, y2 + h - 56, bw, 44, copy.common.close, () => {
       upgradeItem = null;
       play("click");
     }, "#4c4635");
@@ -11532,17 +7249,17 @@ if (g) {
       play("click");
     }, "#3b9a36");
   }
-  function drawLooseTile(cardId, x2, y2, width, material = "bone", fade = 1) {
+  function drawLooseTile(cardId, x, y2, width, material = "bone", fade = 1) {
     var _a;
     const height = width * TILE_RATIO;
     const image = (_a = images.get(`tiles/${cardId}.webp`)) != null ? _a : images.get(`tiles/${cardId}1.webp`);
-    drawTileBlock(x2, y2, width, height, material, fade);
+    drawTileBlock(x, y2, width, height, material, fade);
     if (image == null ? void 0 : image.width) {
       const padX = Math.max(1, width * 0.05);
       const padY = padX * TILE_RATIO;
       ctx.save();
       ctx.globalAlpha = fade;
-      paintImage(image, x2 + padX, y2 + padY, width - padX * 2, height - padY * 2);
+      paintImage(image, x + padX, y2 + padY, width - padX * 2, height - padY * 2);
       ctx.restore();
     }
   }
@@ -11685,11 +7402,11 @@ if (g) {
     blocks.forEach((lines, blockIndex) => {
       if (blockIndex > 0) y2 += gap;
       for (const line of lines) {
-        let x2 = (viewW - line.width) / 2;
+        let x = (viewW - line.width) / 2;
         for (const piece of line.pieces) {
           ctx.fillStyle = piece.hue ? getHueColor(piece.hue)("40") : bone;
-          ctx.fillText(piece.text, x2, y2 + lineH / 2);
-          x2 += ctx.measureText(piece.text).width;
+          ctx.fillText(piece.text, x, y2 + lineH / 2);
+          x += ctx.measureText(piece.text).width;
         }
         y2 += lineH;
       }
@@ -11766,23 +7483,23 @@ if (g) {
     hits.push({ x: 0, y: 0, w: viewW, h: viewH, onTap });
     tutorialReplay == null ? void 0 : tutorialReplay();
   }
-  function panel(x2, y2, w2, h2) {
+  function panel(x, y2, w, h) {
     ctx.fillStyle = "rgba(255,250,243,0.92)";
-    roundRect(ctx, x2, y2, w2, h2, 16);
+    roundRect(ctx, x, y2, w, h, 16);
     ctx.fill();
   }
-  function button(x2, y2, w2, h2, label, onTap, fillColor) {
+  function button(x, y2, w, h, label, onTap, fillColor) {
     ctx.fillStyle = fillColor;
-    roundRect(ctx, x2, y2, w2, h2, 10);
+    roundRect(ctx, x, y2, w, h, 10);
     ctx.fill();
     ctx.fillStyle = "#fffaf3";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.font = `18px ${FONT}`;
-    ctx.fillText(label, x2 + w2 / 2, y2 + h2 / 2, w2 - 16);
-    hits.push({ x: x2, y: y2, w: w2, h: h2, onTap });
+    ctx.fillText(label, x + w / 2, y2 + h / 2, w - 16);
+    hits.push({ x, y: y2, w, h, onTap });
   }
-  function wrapText(message, x2, y2, width, lineHeight, fontSize, color2 = "#3a2a1a") {
+  function wrapText(message, x, y2, width, lineHeight, fontSize, color2 = "#3a2a1a") {
     ctx.fillStyle = color2;
     ctx.textAlign = "left";
     ctx.textBaseline = "top";
@@ -11794,21 +7511,21 @@ if (g) {
       while (rest.length > 0) {
         let count = rest.length;
         while (count > 1 && ctx.measureText(rest.slice(0, count)).width > width) count -= 1;
-        ctx.fillText(rest.slice(0, count), x2, cursor);
+        ctx.fillText(rest.slice(0, count), x, cursor);
         rest = rest.slice(count);
         cursor += lineHeight;
       }
       if (line.length === 0) cursor += lineHeight;
     }
   }
-  function roundRect(context, x2, y2, w2, h2, r2) {
-    const radius = Math.max(0, Math.min(r2, w2 / 2, h2 / 2));
+  function roundRect(context, x, y2, w, h, r2) {
+    const radius = Math.max(0, Math.min(r2, w / 2, h / 2));
     context.beginPath();
-    context.moveTo(x2 + radius, y2);
-    context.arcTo(x2 + w2, y2, x2 + w2, y2 + h2, radius);
-    context.arcTo(x2 + w2, y2 + h2, x2, y2 + h2, radius);
-    context.arcTo(x2, y2 + h2, x2, y2, radius);
-    context.arcTo(x2, y2, x2 + w2, y2, radius);
+    context.moveTo(x + radius, y2);
+    context.arcTo(x + w, y2, x + w, y2 + h, radius);
+    context.arcTo(x + w, y2 + h, x, y2 + h, radius);
+    context.arcTo(x, y2 + h, x, y2, radius);
+    context.arcTo(x, y2, x + w, y2, radius);
     context.closePath();
   }
   if (typeof wx !== "undefined") boot();

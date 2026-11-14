@@ -51,6 +51,7 @@ import {
   initialRunState,
   levelForReward,
   roundPersistentKey,
+  remainingCopies,
   roundProgress,
   stageAfterWin,
   unlockedLevel,
@@ -1441,7 +1442,6 @@ function drawCornerHud(top: Box, bottom: Box) {
   const badgeX = top.x + top.w - badgeW
   const backgroundX = top.x + closeW + gap + restartW + gap
   drawBackgroundButton(backgroundX, y, Math.min(64, badgeX - gap - backgroundX), btnH)
-  if (!game.endCondition) button(top.x, y + btnH + 8, 64, btnH, copy.common.quickClear, quickClear, "#5c4d8a")
   const badgeY = top.y + Math.max(0, (top.h - 48) / 2) + 20
   drawRoundBadge(badgeX, badgeY, badgeW, round)
 
@@ -1467,10 +1467,6 @@ function drawSideStats(box: Box) {
   button(box.x, box.y + btnH + gap, box.w / 2 - gap / 2, btnH, copy.settings.restart, retryRound, "#9c3b32")
   drawBackgroundButton(box.x + box.w / 2 + gap / 2, box.y + btnH + gap, box.w / 2 - gap / 2, btnH)
   let y = box.y + btnH * 2 + gap + 10
-  if (!game.endCondition) {
-    button(box.x, y, box.w, btnH, copy.common.quickClear, quickClear, "#5c4d8a")
-    y += btnH + gap
-  }
   const badgeW = Math.min(box.w, 140)
   const badgeY = y
   drawRoundBadge(box.x, badgeY, badgeW, round)
@@ -2626,19 +2622,6 @@ function goNext() {
   play("click")
 }
 
-function quickClear() {
-  if (run.stage !== "game" || game.endCondition) return
-  const round = getRoundFor(run)
-  const penalty = getPenalty(game.time, round)
-  batch(() => {
-    const needed = round.pointObjective + penalty
-    if (game.points < needed) game.points = needed
-    game.pause = true
-    game.endCondition = "empty-board"
-  })
-  play("won")
-}
-
 function retryRound() {
   batch(() => {
     run.retries += 1
@@ -3034,6 +3017,8 @@ function drawShopItems(x: number, y: number, w: number) {
   items.forEach((item, index) => {
     const same = deck.filterBy({ cardId: item.cardId })
     const upgrading = getCard(item.cardId).colors.some((color) => getNextMaterial(same, color) !== "bone")
+    const remain = remainingCopies(run, item.cardId)
+    const stocked = remain > 0 && !run.items.some((owned) => owned.id === item.id)
     drawShopSlot({
       id: item.id,
       index,
@@ -3043,12 +3028,15 @@ function drawShopItems(x: number, y: number, w: number) {
       h: rowH,
       tileW,
       pairH,
-      disabled: frozen || item.cost > run.money || deck.size >= DECK_CAPACITY,
+      disabled: frozen || !stocked || item.cost > run.money || deck.size >= DECK_CAPACITY,
       frozen,
       selected: upgradeItem?.id === item.id,
-      pulse: upgrading && !frozen,
+      pulse: upgrading && !frozen && stocked,
       cost: item.cost,
-      onTap: () => onShopItem(item),
+      remain,
+      onTap: () => {
+        if (stocked) onShopItem(item)
+      },
       spotlight: run.tutorialStep === 1 && index === 0,
       paint: (left, top, fade) => drawTilePair(item.cardId, left, top, tileW, "bone", fade),
     })
@@ -3078,6 +3066,23 @@ function drawShopItems(x: number, y: number, w: number) {
   return areaH
 }
 
+function drawRemainBadge(right: number, y: number, count: number) {
+  const label = `剩${count}`
+  ctx.save()
+  ctx.font = `bold 10px ${FONT}`
+  const width = ctx.measureText(label).width + 8
+  const height = 14
+  const x = right - width
+  ctx.fillStyle = "rgba(18,12,8,0.82)"
+  roundRect(ctx, x, y, width, height, 7)
+  ctx.fill()
+  ctx.fillStyle = "#fff3c4"
+  ctx.textAlign = "center"
+  ctx.textBaseline = "middle"
+  ctx.fillText(label, x + width / 2, y + height / 2)
+  ctx.restore()
+}
+
 function drawShopSlot(slot: {
   id: string
   index: number
@@ -3092,6 +3097,7 @@ function drawShopSlot(slot: {
   selected: boolean
   pulse: boolean
   cost: number
+  remain?: number
   onTap: () => void
   spotlight?: boolean
   paint: (x: number, y: number, fade: number) => void
@@ -3124,6 +3130,7 @@ function drawShopSlot(slot: {
   const pillW = Math.max(28, ctx.measureText(cost).width + 14)
   drawCoinsPill(slot.x + (slot.w - pillW) / 2, slot.y + slot.pairH + 8, cost)
   ctx.restore()
+  if (slot.remain != null) drawRemainBadge(slot.x + slot.w, slot.y, slot.remain)
   hits.push({ x: slot.x, y: slot.y, w: slot.w, h: slot.h, onTap: slot.onTap })
   if (!slot.spotlight) return
   noteTutorialFocus({ x: slot.x - 4, y: slot.y - 8, w: slot.w + 8, h: slot.h + 10 }, () => {

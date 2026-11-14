@@ -84,6 +84,8 @@ type RunState = {
   }
   reroll: number
   tutorialStep: number | null
+  offerKey?: string
+  offerIds?: string[]
 }
 
 export type Difficulty = "easy" | "medium" | "hard"
@@ -393,45 +395,93 @@ function boughtCount(run: RunState, cardId: string) {
   return run.items.filter((item) => item.cardId === cardId && !item.reward).length
 }
 
+export function remainingCopies(run: RunState, cardId: string) {
+  return Math.max(0, MAX_COPIES_PER_CARD - boughtCount(run, cardId))
+}
+
+function openedPool(run: RunState, levels: Levels, round: number) {
+  const itemIds = new Set(run.items.map((item) => item.id))
+  const unlocked = unlockedLevel(round)
+  const obtained = new Set(run.items.map((item) => item.cardId))
+  const unused = new Map<string, TileItem[]>()
+  const any = new Map<string, TileItem>()
+  const cardIds: string[] = []
+  for (const level of levels) {
+    if (level.level > unlocked) continue
+    const opened = level.tileItems.some(
+      (item) => isSuit(item.cardId) || obtained.has(item.cardId),
+    )
+    if (!opened) continue
+    for (const item of level.tileItems) {
+      if (!any.has(item.cardId)) {
+        any.set(item.cardId, item)
+        cardIds.push(item.cardId)
+        unused.set(item.cardId, [])
+      }
+      if (!itemIds.has(item.id)) unused.get(item.cardId)!.push(item)
+    }
+  }
+  return { cardIds, unused, any }
+}
+
 export function generateItems(run: RunState, levels: Levels) {
   const runId = run.runId
   const round = run.freeze?.round || run.round
-  const rng = new Rand(`items-${runId}-${round}`)
-  const itemIds = new Set(run.items.map((i) => i.id))
-  const unlocked = unlockedLevel(round)
-  const obtained = new Set(run.items.map((item) => item.cardId))
-  const initialPool = levels
-    .filter((l) => l.level <= unlocked)
-    .flatMap((l) => {
-      const opened = l.tileItems.some(
-        (item) => isSuit(item.cardId) || obtained.has(item.cardId),
-      )
-      return opened ? l.tileItems : []
-    })
-  if (!initialPool.length) return []
-
   const reroll = run.freeze?.reroll || run.reroll
-  const start = (ITEM_COUNT * reroll) % initialPool.length
-  const shuffled = shuffle(initialPool, rng).filter((item) => !itemIds.has(item.id))
-  const owned = new Map<string, number>()
-  for (const item of run.items) {
-    if (item.reward) continue
-    owned.set(item.cardId, (owned.get(item.cardId) ?? 0) + 1)
+  const key = `${runId}-${round}-${reroll}`
+  const pool = openedPool(run, levels, round)
+  if (!pool.cardIds.length) return []
+
+  if (run.offerKey !== key) {
+    const rng = new Rand(`items-${key}`)
+    const picked: string[] = []
+    for (const cardId of shuffle(pool.cardIds, rng)) {
+      if (picked.length >= ITEM_COUNT) break
+      if (remainingCopies(run, cardId) <= 0) continue
+      picked.push(cardId)
+    }
+    run.offerKey = key
+    run.offerIds = picked
   }
 
   const items: TileItem[] = []
-  const seen = new Set<string>()
-  for (let step = 0; step < shuffled.length && items.length < ITEM_COUNT; step++) {
-    const item = shuffled[(start + step) % shuffled.length]!
-    if (seen.has(item.id)) continue
-    const count = owned.get(item.cardId) ?? 0
-    if (count >= MAX_COPIES_PER_CARD) continue
-    seen.add(item.id)
-    owned.set(item.cardId, count + 1)
-    items.push(item)
+  for (const cardId of run.offerIds ?? []) {
+    const next = offerItem(run, cardId, pool)
+    if (next) items.push(next)
   }
-
   return items
+}
+
+function replaceBoughtOffer(run: RunState, cardId: string) {
+  const offer = run.offerIds
+  if (!offer) return
+  const index = offer.indexOf(cardId)
+  if (index < 0) return
+  const round = run.freeze?.round || run.round
+  const reroll = run.freeze?.reroll || run.reroll
+  const pool = openedPool(run, getLevels(run.runId), round)
+  const taken = new Set(offer.filter((id) => id !== cardId))
+  const rng = new Rand(`${run.runId}-${round}-${reroll}-buy-${run.items.length}`)
+  const order = shuffle(pool.cardIds, rng)
+  const next =
+    order.find((id) => id !== cardId && !taken.has(id) && remainingCopies(run, id) > 0) ??
+    order.find((id) => !taken.has(id) && remainingCopies(run, id) > 0)
+  if (!next || next === cardId) return
+  const updated = offer.slice()
+  updated[index] = next
+  run.offerIds = updated
+}
+
+function offerItem(
+  run: RunState,
+  cardId: string,
+  pool: ReturnType<typeof openedPool>,
+) {
+  const left = pool.unused.get(cardId)
+  if (left?.length) return left[0]
+  const template = pool.any.get(cardId)
+  if (!template || remainingCopies(run, cardId) <= 0) return template
+  return { ...template, id: `${template.id}#${boughtCount(run, cardId)}` }
 }
 
 function mergeCounts(
@@ -535,6 +585,7 @@ export function buyTile({
     run.items.push(reward ? { ...item, reward: true } : item)
     const id = nanoid()
     deck.set(id, { id, material: "bone", cardId: item.cardId })
+    if (!reward) replaceBoughtOffer(run, item.cardId)
   })
 
   if (!reward) {
@@ -576,6 +627,7 @@ export function upgradeTile({
     for (const id of removes) {
       deck.del(id)
     }
+    replaceBoughtOffer(run, item.cardId)
   })
 
   play("coin2")

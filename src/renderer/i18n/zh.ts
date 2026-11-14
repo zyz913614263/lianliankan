@@ -30,7 +30,6 @@ export const zh = {
     buy: "购买",
     shop: "商店",
     close: "关闭",
-    quickClear: "通关",
     background: "背景",
     paused: "已暂停",
     help: "帮助",
