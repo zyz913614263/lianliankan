@@ -1,6 +1,5 @@
 import { expect, it } from "vitest"
 import type { Dictionary } from "./en"
-import { es } from "./es"
 import { zh } from "./zh"
 
 function coversEnglish(dict: Dictionary) {
@@ -8,6 +7,5 @@ function coversEnglish(dict: Dictionary) {
 }
 
 it("covers the english copy", () => {
-  expect(coversEnglish(es)).toBe(true)
   expect(coversEnglish(zh)).toBe(true)
 })

@@ -363,271 +363,9 @@ if (g) {
       }
     }
   };
-  const es$1 = {
-    layout: {
-      rotate: "Por favor, gira tu dispositivo para jugar en tu teléfono."
-    },
-    common: {
-      points: "Puntos",
-      penalty: "Tiempo",
-      moves: "Jugadas",
-      play: "jugar",
-      prev: "atrás",
-      next: "siguiente",
-      reward: "¡Has ganado una recompensa!",
-      goToShop: "ir a la tienda",
-      dragonRun: "C‌ombo Dragón",
-      phoenixRun: "C‌ombo Fénix",
-      boatRun: "C‌ombo Barca",
-      discardAndShuffle: "Descartar y barajar",
-      yes: "si",
-      no: "no",
-      roundN: "Ronda {{round}}",
-      pointsN: "{{points}} puntos",
-      objective: "Objetivo",
-      deck: "Mazo",
-      yourDeck: "Tu Mazo",
-      coins: "Monedas",
-      buy: "c‌omprar",
-      shop: "tienda",
-      close: "cerrar",
-      help: "Ayuda",
-      paused: "pausado",
-      celebrate: "¡Celebrar!"
-    },
-    intro: {
-      goal: "Juega a través de 24 rondas de Mahjong Solitaire para alcanzar tu objetivo.",
-      difficulty: "Cada nivel se vuelve un poc‌o más difícil, c‌on objetivos de puntos más grandes y tiempo más rápido.",
-      upgrade: "Desbloquea nuevas fichas y mejoras divertidas a lo largo del camino.",
-      start: "empezar la primera ronda"
-    },
-    settings: {
-      title: "Opciones",
-      soundVolume: "Volumen de sonido",
-      musicVolume: "Volumen de música",
-      restart: "Reiniciar el juego",
-      restartRun: "Reiniciar aventura",
-      newRun: "Nueva aventura",
-      goBack: "Volver al inicio",
-      language: "Idioma"
-    },
-    material: {
-      quartz: "cuarzo",
-      obsidian: "obsidiana",
-      jade: "jade",
-      emerald: "esmeralda",
-      garnet: "granate",
-      ruby: "rubí",
-      topaz: "topacio",
-      sapphire: "zafiro",
-      bone: "hueso"
-    },
-    suit: {
-      flower: "Flor",
-      bam: "Bambú",
-      crack: "Letra",
-      dot: "Rueda",
-      dragon: "Dragón",
-      wind: "Viento",
-      rabbit: "C‌onejo",
-      phoenix: "Fénix",
-      joker: "Joker",
-      mutation: "Mutación",
-      element: "Elemento",
-      taijitu: "Taijitu",
-      gem: "Gema",
-      frog: "Rana",
-      lotus: "Loto",
-      sparrow: "Gorrión",
-      shadow: "Sombra"
-    },
-    windDirections: {
-      n: "norte",
-      s: "sur",
-      e: "este",
-      w: "oeste"
-    },
-    color: {
-      r: "Rojo",
-      g: "Verde",
-      b: "Azul",
-      k: "Negro"
-    },
-    cardName: {
-      mutation1: "Mutación Letra / Bambú",
-      mutation2: "Mutación Rueda / Letra",
-      mutation3: "Mutación Bambú / Rueda",
-      wind: "Viento {{direction}}",
-      dragon: "Dragón {{color}}",
-      phoenix: "Fénix {{color}}",
-      rabbit: "C‌onejo {{color}}",
-      element: "Elemento {{color}}",
-      shadow: "Sombra {{color}}",
-      gemr: "Granate",
-      gemg: "Jade",
-      gemb: "Topacio",
-      gemk: "Cuarzo"
-    },
-    tutorial: {
-      stages: {
-        tiles: "fichas",
-        clearing: "despejar",
-        dragons: "dragones",
-        seasonsAndFlowers: "flores & estaciones",
-        board: "tablero",
-        shop: "tienda",
-        upgrade: "mejorar tienda",
-        materials: "materiales"
-      },
-      tiles1: "Para ganar una ronda de <span class='{{crackClass}}'>消除屋</span> tienes que despejar todas las fichas del tablero.",
-      tiles2: "Para despejar fichas, necesitas emparejar dos fichas idénticas.",
-      tiles3: "Una ficha se puede seleccionar si no tiene otra ficha encima y al menos uno de sus lados (izquierdo o derecho) está libre.",
-      tiles4: "Al despejar un par de fichas, ganas puntos.",
-      tiles5: "¡2 puntos!",
-      board1: "El <span class='{{bamClass}}'>indicador de puntos y tiempo</span> muestra cuántos puntos has anotado hasta ahora, y cuantos has perdido por el paso del tiempo.",
-      board2: "El <span class='{{crackClass}}'>indicador de monedas</span> muestra cuántas monedas has ganado esta ronda.",
-      board3: "Después de cada partida, puedes gastar esas monedas en la tienda para comprar más fichas.",
-      board4: "El <span class='{{dotClass}}'>indicador de jugadas</span> muestra cuántas jugadas te quedan.",
-      board5: "Si llega a 0, el tablero no se puede resolver y has perdido la partida.",
-      shop1: "Para anotar más puntos, compra más fichas!",
-      shop2: "<span class='{{bamClass}}'>Vuelve a tirar</span> para obtener nuevos artículos en la tienda.",
-      shop3: "Si hay algo que te gusta pero no puedes pagarlo, <span class='{{dotClass}}'>c‌ongela</span> los artículos hasta la siguiente ronda.",
-      material1: "C‌ompra tres fichas iguales para mejorar su material.",
-      material: {
-        b: "Puedes despejar esta ficha incluso si ninguno de sus lados está abierto.",
-        g: "Estas fichas dan puntos extra.",
-        r: "Estas fichas dan monedas.",
-        k: "Despeja esta ficha para detener el tiempo."
-      }
-    },
-    mode: {
-      title: "¡Bienvenido a la aventura!",
-      subtitle: "Selecciona una dificultad",
-      easy: {
-        title: "Navegando tranquilo",
-        tag: "fácil"
-      },
-      medium: {
-        title: "Aguas turbulentas",
-        tag: "medio"
-      },
-      hard: {
-        title: "C‌ontra el torbellino",
-        tag: "difícil"
-      }
-    },
-    gameOver: {
-      win: {
-        victory: "¡Victoria!",
-        success: "¡Éxito!",
-        champion: "¡Campeón!",
-        awesome: "¡Increíble!",
-        winner: "¡Ganador!",
-        glorious: "¡Glorioso!",
-        wellPlayed: "¡Bien jugado!"
-      },
-      defeat: {
-        defeat: "¡Derrota!",
-        gameOver: "Fin del juego",
-        oops: "Oooops...",
-        failed: "Has fallado",
-        crushed: "¡Aplastado!",
-        wasted: "Has fracasado"
-      },
-      timePenalty: "Puntos por tiempo ({{time}} s)",
-      totalPoints: "Puntos totales",
-      playAgain: "Jugar de nuevo",
-      roundReward: "Rec‌ompensa de ronda",
-      solvePuzzle: "despejar el puzzle",
-      tileCoins: "Monedas por fichas",
-      overachiever: "Sobresaliente ({{percent}} %)",
-      trySameRun: "Reintentar",
-      noPairs: "Te has quedado sin jugadas",
-      notEnoughPoints: "No has anotado suficientes puntos"
-    },
-    shop: {
-      upgrade: {
-        title: "¡Mejora disponible!",
-        description: "Al c‌oleccionar 3 pares idéntic‌os de fichas puedes mejorarlas a una versión más poderosa.",
-        button: "mejorar",
-        easierToMatch: "más fácil de despejar",
-        morePoints: "más puntos",
-        getCoins: "obtener monedas"
-      },
-      deckCapacity: "capacidad del mazo:",
-      newTiles: "nuevas fichas:",
-      buyTiles: "c‌ompra fichas"
-    },
-    tileDetails: {
-      materialExtraPoints: "puntos extra ({{material}})",
-      materialExplanation: {
-        blue: "Puedes despejar esta ficha incluso si ninguno de sus lados está abierto.",
-        black: "Despeja esta ficha para detener el tiempo."
-      },
-      explanation: {
-        wind: "Cuando se despeja, un viento mueve las fichas hacia la dirección cardinal.",
-        rabbit: "Las fichas de C‌onejo te dan una moneda por cada punto que anotan.",
-        flower: "Las fichas de Flor son rojas, verdes y azules.<br />Las flores se pueden despejar c‌on cualquier otra flor.",
-        dragon: "Despejar fichas de Dragón inicia un <strong>C‌ombo Dragón</strong>.<br />Mientras el <strong>C‌ombo Dragón</strong> esté activo, despeja fichas del c‌olor del Dragón para ganar más puntos.",
-        phoenix: "Despejar fichas de Fénix inicia un <strong>C‌ombo Fénix</strong>.<br />Mientras el <strong>C‌ombo Fénix</strong> esté activo, despeja números c‌onsecutivos para ganar más puntos.",
-        mutation: "Las fichas de Mutación te permiten intercambiar el palo de las fichas en tu tablero.",
-        m1: "Intercambia todas las fichas de Letras (::c::) por fichas de Bams (::b::) en tu tablero.",
-        m2: "Intercambia todas las fichas de Rueda (::o::) por fichas de Letras (::c::) en tu tablero.",
-        m3: "Intercambia todas las fichas de Bams (::b::) por fichas de Ruedas (::o::) en tu tablero.",
-        joker: "Despejar una ficha de Joker baraja tu tablero.<br />Las fichas de Joker c‌oinciden c‌on cualquier c‌olor y cualquier número.",
-        element: "Cada ficha Elemento otorga +1 punto a todas las fichas de su c‌olor mientras esté visible en el tablero.<br />Si la ficha Elemente está libre en al menos un lado, otorga un bonus adicional.",
-        taijitu: "Cuando se despeja, otorga puntos extra si ambas fichas son adyacentes.",
-        frog: "Empareja una ficha de Rana c‌on una ficha libre del mismo c‌olor; la Rana saltará encima de la ficha.",
-        lotus: "Empareja una ficha libre c‌on una ficha de Loto del mismo c‌olor; la ficha saltará encima de la Loto.",
-        sparrow: "Empareja una ficha de Gorrión c‌on cualquier ficha del mismo c‌olor; intercambiarán posiciones.",
-        gem: "Cuando despejas esta ficha, mejoras temporalmente el material de todas las fichas de su c‌olor.",
-        shadow: "Cuando una ficha de Sombra está libre, todas las fichas de su c‌olor se vuelven negras."
-      }
-    },
-    runSelect: {
-      title: "¡Listo!",
-      subtitle: "Gana la ronda actual para desbloquear las siguientes."
-    },
-    runReward: {
-      title: "¡Nuevas fichas!",
-      subtitle: "una gratis de regalo",
-      playAgain: "jugar de nuevo",
-      win: "¡has gando!",
-      noPairs: "¡oops! no te quedan jugadas",
-      noPoints: "puedes anotar más puntos: {{points}} de {{objective}}",
-      solvePuzzle: "soluciona el puzzle"
-    },
-    end: {
-      title: "¡Felicidades!",
-      subtitle: "Has completado el juego.",
-      totalPoints: "Puntos totales",
-      attempts: "Intentos",
-      difficulty: "Dificultad",
-      newAdventure: "Nueva aventura"
-    },
-    newRun: {
-      title: "Elige una dificultad",
-      tutorial: {
-        title: "Tutorial",
-        description: "Aprende a jugar, ficha a ficha."
-      },
-      gentle: {
-        title: "Suave",
-        description: "Toca algunas fichas. Siéntete listo. Sin presión."
-      },
-      challenging: {
-        title: "Desafiante",
-        description: "Ahora hay que pensar. Duele un poco, pero en el buen sentido."
-      },
-      hardcore: {
-        title: "Extremo",
-        description: "Se puede ganar. Solo que aún no conocemos a quien lo haya hecho."
-      }
-    }
-  };
   function resolveLocale(language) {
     const code = language == null ? void 0 : language.toLowerCase().split("-")[0];
-    if (code === "zh" || code === "es" || code === "en") return code;
+    if (code === "zh" || code === "en") return code;
     return "en";
   }
   const zh = {
@@ -8540,7 +8278,7 @@ if (g) {
   const TILE_RATIO = 13 / 9;
   const DECK_CAPACITY = 163;
   let FONT = '"Microsoft YaHei", "PingFang SC", sans-serif';
-  const DICTS = { zh, en: en$1, es: es$1 };
+  const DICTS = { zh, en: en$1 };
   let canvas;
   let ctx;
   let viewW = 390;
@@ -8556,6 +8294,12 @@ if (g) {
   let booted = false;
   let view = "home";
   let helpStep = 0;
+  let helpShown = -1;
+  let helpAt = 0;
+  let helpScroll = 0;
+  let helpScrollMax = 0;
+  let helpView = null;
+  let helpDragging = false;
   let upgradeItem = null;
   let rewardKey = "";
   let rewardItems = [];
@@ -8629,6 +8373,11 @@ if (g) {
         deckLastY = y2;
         return;
       }
+      if (!hit && helpView && x2 >= helpView.x && x2 <= helpView.x + helpView.w && y2 >= helpView.y && y2 <= helpView.y + helpView.h) {
+        helpDragging = true;
+        deckLastY = y2;
+        return;
+      }
       const now = Date.now();
       if (now - lastTap < 280) return;
       lastTap = now;
@@ -8647,8 +8396,18 @@ if (g) {
       deckScroll = Math.min(deckScrollMax, Math.max(0, deckScroll - (y2 - deckLastY)));
       deckLastY = y2;
     });
+    wx.onTouchMove((event) => {
+      var _a;
+      if (!helpDragging) return;
+      const touch = event.touches[0];
+      if (!touch) return;
+      const y2 = (_a = touch.y) != null ? _a : touch.clientY;
+      helpScroll = Math.min(helpScrollMax, Math.max(0, helpScroll - (y2 - deckLastY)));
+      deckLastY = y2;
+    });
     wx.onTouchEnd(() => {
       deckDragging = false;
+      helpDragging = false;
     });
   }
   function loadAssets(name) {
@@ -8777,14 +8536,6 @@ if (g) {
     }
     return cells;
   }
-  function spreadButtons(items, box) {
-    if (!items.length || box.w <= 0 || box.h <= 0) return;
-    const gap = 8;
-    const w2 = (box.w - gap * (items.length - 1)) / items.length;
-    items.forEach((item, index) => {
-      button(box.x + index * (w2 + gap), box.y, Math.max(1, w2), box.h, item.label, item.onTap, item.fill);
-    });
-  }
   function drawLoading() {
     ctx.fillStyle = "#f6f1e6";
     ctx.fillRect(0, 0, viewW, viewH);
@@ -8814,6 +8565,7 @@ if (g) {
     hits = [];
     boardCache = null;
     deckView = null;
+    helpView = null;
     tutorialHighlight = null;
     tutorialReplay = null;
     const playing = view === "play" && run.stage === "game" && !game.endCondition;
@@ -8901,45 +8653,284 @@ if (g) {
     var _a;
     const copy = text();
     const steps = ["tiles", "board", "shop", "materials"];
+    if (helpShown !== helpStep) {
+      helpShown = helpStep;
+      helpAt = performance.now();
+      helpScroll = 0;
+    }
+    drawRewardPaper();
+    const area = frameBox();
+    drawHueButton(area.x, area.y, 108, 40, `× ${copy.common.close}`, "dot", () => {
+      view = "home";
+      play("click");
+    });
     const stage = (_a = steps[helpStep]) != null ? _a : "tiles";
-    const box = frameBox();
-    panel(box.x, box.y, box.w, box.h);
-    ctx.fillStyle = "#3a2a1a";
+    const titleMotion = revealMotion(helpAt, 400, -28);
+    ctx.save();
+    ctx.globalAlpha *= titleMotion.alpha;
+    ctx.fillStyle = getHueColor("dot")("40");
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.font = `32px ${FONT}`;
-    ctx.fillText(copy.tutorial.stages[stage], box.x + box.w / 2, box.y + 36, box.w - 32);
-    const body = stage === "tiles" ? [plain(copy.tutorial.tiles1), copy.tutorial.tiles2, copy.tutorial.tiles3, copy.tutorial.tiles4] : stage === "board" ? [plain(copy.tutorial.board1), plain(copy.tutorial.board2), copy.tutorial.board3, plain(copy.tutorial.board4), copy.tutorial.board5] : stage === "shop" ? [plain(copy.tutorial.shop1), plain(copy.tutorial.shop2), plain(copy.tutorial.shop3)] : [copy.tutorial.material1, copy.tutorial.material.b, copy.tutorial.material.g, copy.tutorial.material.r, copy.tutorial.material.k];
-    wrapText(body.join("\n"), box.x + 20, box.y + 68, box.w - 40, 24, "20px");
-    spreadButtons(
-      [
-        {
-          label: copy.common.close,
-          fill: "#4c4635",
-          onTap: () => {
-            view = "home";
-            play("click");
-          }
-        },
-        {
-          label: copy.common.prev,
-          fill: helpStep === 0 ? "#b3ad9b" : "#2c80ef",
-          onTap: () => {
-            helpStep = Math.max(0, helpStep - 1);
-            play("click");
-          }
-        },
-        {
-          label: copy.common.next,
-          fill: helpStep >= steps.length - 1 ? "#b3ad9b" : "#2c80ef",
-          onTap: () => {
-            helpStep = Math.min(steps.length - 1, helpStep + 1);
-            play("click");
-          }
+    ctx.fillText(copy.tutorial.stages[stage], area.x + area.w / 2, area.y + 66 + titleMotion.y, area.w - 24);
+    ctx.restore();
+    const content = { x: area.x, y: area.y + 92, w: area.w, h: Math.max(40, area.h - 148) };
+    helpView = content;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(content.x, content.y, content.w, content.h);
+    ctx.clip();
+    const contentH = drawHelpBody(stage, content.x + 8, content.y - helpScroll, content.w - 16);
+    ctx.restore();
+    helpScrollMax = Math.max(0, contentH - content.h);
+    helpScroll = Math.min(helpScroll, helpScrollMax);
+    if (helpScrollMax > 0) {
+      const thumbH = Math.max(28, content.h * (content.h / contentH));
+      const thumbY = content.y + (content.h - thumbH) * (helpScroll / helpScrollMax);
+      ctx.fillStyle = alpha(getHueColor("dot")("30"), 0.45);
+      roundRect(ctx, content.x + content.w - 4, thumbY, 3, thumbH, 2);
+      ctx.fill();
+    }
+    const btnW = Math.min(112, (area.w - 16) / 2);
+    const btnY = area.y + area.h - 40;
+    drawHueButton(area.x + area.w - btnW * 2 - 8, btnY, btnW, 40, `‹ ${copy.common.prev}`, "dot", () => {
+      helpStep = Math.max(0, helpStep - 1);
+      play("click");
+    }, helpStep === 0);
+    drawHueButton(area.x + area.w - btnW, btnY, btnW, 40, `${copy.common.next} ›`, "dot", () => {
+      helpStep = Math.min(steps.length - 1, helpStep + 1);
+      play("click");
+    }, helpStep >= steps.length - 1);
+  }
+  function drawHelpBody(stage, x2, y2, w2) {
+    if (stage === "tiles") return drawHelpTiles(x2, y2, w2);
+    if (stage === "board") return drawHelpBoard(x2, y2, w2);
+    if (stage === "shop") return drawHelpShop(x2, y2, w2);
+    return drawHelpMaterials(x2, y2, w2);
+  }
+  function drawHelpBlock(index, y2, paint) {
+    const motion = revealMotion(helpAt + 50 + index * 50, 400, -16);
+    ctx.save();
+    ctx.globalAlpha *= motion.alpha;
+    ctx.translate(0, motion.y);
+    const height = paint();
+    ctx.restore();
+    return height;
+  }
+  function drawHelpTiles(x2, y2, w2) {
+    const copy = text().tutorial;
+    let cursor = y2;
+    cursor += drawHelpBlock(0, cursor, () => drawHelpParagraph(copy.tiles1, x2, cursor, w2)) + 16;
+    cursor += drawHelpBlock(1, cursor, () => {
+      const textH = drawHelpParagraph(copy.tiles2, x2, cursor, w2);
+      return textH + 8 + drawHelpPair(x2, cursor + textH + 8, w2, "bam8", "bam8");
+    }) + 16;
+    cursor += drawHelpBlock(2, cursor, () => {
+      const textH = drawHelpParagraph(copy.tiles3, x2, cursor, w2);
+      return textH + 8 + drawHelpFreeDiagram(x2, cursor + textH + 8, w2);
+    }) + 16;
+    cursor += drawHelpBlock(3, cursor, () => {
+      const textH = drawHelpParagraph(copy.tiles4, x2, cursor, w2);
+      return textH + 8 + drawHelpScoreRow(x2, cursor + textH + 8, w2, copy.tiles5);
+    });
+    return cursor - y2;
+  }
+  function drawHelpBoard(x2, y2, w2) {
+    const copy = text().tutorial;
+    let cursor = y2;
+    const sections = [copy.board1, copy.board2, copy.board3];
+    sections.forEach((source, index) => {
+      cursor += drawHelpBlock(index, cursor, () => {
+        const textH = drawHelpParagraph(source, x2, cursor, w2);
+        const statY = cursor + textH + 8;
+        if (index === 0) {
+          const col = Math.min(120, (w2 - 12) / 2);
+          drawStat(x2 + (w2 - col * 2 - 12) / 2, statY, col, text().common.points, "100", "bam", "help-points");
+          drawStat(x2 + (w2 - col * 2 - 12) / 2 + col + 12, statY, col, text().common.penalty, "100", "black", "help-time");
+        } else if (index === 1) {
+          const col = Math.min(120, w2);
+          drawStat(x2 + (w2 - col) / 2, statY, col, text().common.coins, "3", "crack", "help-coins");
+        } else {
+          const col = Math.min(120, w2);
+          drawStat(x2 + (w2 - col) / 2, statY, col, text().common.moves, "4", "dot", "help-moves");
         }
-      ],
-      { x: box.x + 16, y: box.y + box.h - 64, w: box.w - 32, h: 48 }
-    );
+        return textH + 8 + 50;
+      }) + 18;
+    });
+    return cursor - y2;
+  }
+  function drawHelpShop(x2, y2, w2) {
+    const copy = text().tutorial;
+    let cursor = y2;
+    cursor += drawHelpBlock(0, cursor, () => {
+      const textH = drawHelpParagraph(copy.shop1, x2, cursor, w2);
+      const tileW = 40;
+      const rowY = cursor + textH + 8;
+      const gap = 28;
+      const itemW = tileW + 8;
+      const left = x2 + (w2 - itemW * 2 - gap) / 2;
+      const rowH = drawHelpOffer("bam1", 3, left, rowY, tileW);
+      drawHelpOffer("dragonr", 3, left + itemW + gap, rowY, tileW);
+      return textH + 8 + rowH;
+    }) + 16;
+    cursor += drawHelpBlock(1, cursor, () => {
+      const textH = drawHelpParagraph(copy.shop2, x2, cursor, w2);
+      return textH + 8 + drawHelpAction("dice", "bam", x2, cursor + textH + 8, w2);
+    }) + 16;
+    cursor += drawHelpBlock(2, cursor, () => {
+      const textH = drawHelpParagraph(copy.shop3, x2, cursor, w2);
+      return textH + 8 + drawHelpAction("snow", "dot", x2, cursor + textH + 8, w2);
+    });
+    return cursor - y2;
+  }
+  function drawHelpMaterials(x2, y2, w2) {
+    const copy = text();
+    let cursor = y2;
+    cursor += drawHelpBlock(0, cursor, () => drawHelpParagraph(copy.tutorial.material1, x2, cursor, w2)) + 12;
+    const rows = [
+      ["b", "dot1", "topaz", "sapphire"],
+      ["g", "dot1", "jade", "emerald"],
+      ["r", "dot1", "garnet", "ruby"],
+      ["k", "windw", "quartz", "obsidian"]
+    ];
+    rows.forEach((row, index) => {
+      cursor += drawHelpBlock(index + 1, cursor, () => drawHelpMaterial(x2, cursor, w2, row[0], row[1], row[2], row[3])) + 10;
+    });
+    return cursor - y2;
+  }
+  function drawHelpMaterial(x2, y2, w2, color2, cardId, first, second) {
+    const copy = text();
+    const hue = hueFromColor(color2);
+    const tileW = 26;
+    const tileH = tileW * TILE_RATIO;
+    const textH = 18 + 4 + 36;
+    const h2 = Math.max(tileH, textH) + 20;
+    ctx.fillStyle = alpha(getHueColor(hue)("60"), 0.2);
+    roundRect(ctx, x2, y2, w2, h2, 8);
+    ctx.fill();
+    ctx.fillStyle = getHueColor(hue)("40");
+    ctx.textAlign = "left";
+    ctx.textBaseline = "top";
+    ctx.font = `18px ${FONT}`;
+    ctx.fillText(copy.color[color2], x2 + 12, y2 + 10, w2 * 0.45);
+    drawHelpParagraph(copy.tutorial.material[color2], x2 + 12, y2 + 32, w2 - tileW * 3 - 36, 14);
+    const tilesX = x2 + w2 - 12 - tileW * 3 - 12;
+    const tileY = y2 + (h2 - tileH) / 2;
+    ["bone", first, second].forEach((material, index) => {
+      drawHelpTile(cardId, tilesX + index * (tileW + 6), tileY, tileW, material, 5);
+    });
+    return h2;
+  }
+  function drawHelpParagraph(source, x2, y2, w2, size = 16) {
+    ctx.font = `${size}px ${FONT}`;
+    ctx.textAlign = "left";
+    ctx.textBaseline = "top";
+    const lines = wrapTutorial(tutorialPieces(source), w2);
+    const lineH = size * 1.35;
+    lines.forEach((line, index) => {
+      let cursor = x2;
+      for (const piece of line.pieces) {
+        ctx.fillStyle = piece.hue ? getHueColor(piece.hue)("40") : getHueColor("dot")("30");
+        ctx.fillText(piece.text, cursor, y2 + index * lineH);
+        cursor += ctx.measureText(piece.text).width;
+      }
+    });
+    return Math.max(lineH, lines.length * lineH);
+  }
+  function drawHelpTile(cardId, x2, y2, width, material = "bone", rotate = 0, highlight = false) {
+    const height = width * TILE_RATIO;
+    ctx.save();
+    ctx.translate(x2 + width / 2, y2 + height / 2);
+    ctx.rotate(rotate * Math.PI / 180);
+    drawLooseTile(cardId, -width / 2, -height / 2, width, material);
+    if (highlight) {
+      ctx.globalAlpha = 0.4;
+      ctx.fillStyle = getHueColor("bam")("60");
+      roundRect(ctx, -width / 2, -height / 2, width, height, Math.max(2, width / 10));
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+  function drawHelpPair(x2, y2, w2, left, right) {
+    const tileW = 36;
+    const gap = 14;
+    const origin = x2 + (w2 - tileW * 2 - gap) / 2;
+    drawHelpTile(left, origin, y2, tileW, "bone", -10);
+    drawHelpTile(right, origin + tileW + gap, y2, tileW, "bone", 7);
+    return tileW * TILE_RATIO;
+  }
+  function drawHelpFreeDiagram(x2, y2, w2) {
+    const tileW = Math.min(34, (w2 - 8) / 4);
+    const tileH = tileW * TILE_RATIO;
+    const left = x2 + (w2 - tileW * 4) / 2;
+    const top = [["dot6", true], ["crack2", false], ["crack2", false], ["dot6", true]];
+    top.forEach(([cardId, highlight], index) => drawHelpTile(cardId, left + index * tileW, y2, tileW, "bone", 0, highlight));
+    const rowY = y2 + tileH;
+    [["dot1", true], ["bam7", false], ["crack8", false]].forEach(([cardId, highlight], index) => {
+      drawHelpTile(cardId, left + index * tileW, rowY, tileW, "bone", 0, highlight);
+    });
+    const side = tileH / 10;
+    drawHelpTile("dot1", left + tileW * 3 - (tileW * 1.5 - side), rowY - (tileW - side), tileW, "bone", 0, true);
+    return tileH * 2;
+  }
+  function drawHelpScoreRow(x2, y2, w2, label) {
+    const tileW = 36;
+    const gap = 12;
+    const textW = 72;
+    const origin = x2 + (w2 - tileW * 2 - gap * 2 - textW) / 2;
+    drawHelpTile("dot1", origin, y2, tileW, "bone", -10);
+    drawHelpTile("dot1", origin + tileW + gap, y2, tileW, "bone", 7);
+    ctx.fillStyle = getHueColor("dot")("40");
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    ctx.font = `20px ${FONT}`;
+    ctx.fillText(label, origin + tileW * 2 + gap * 2, y2 + tileW * TILE_RATIO / 2);
+    return tileW * TILE_RATIO;
+  }
+  function drawHelpOffer(cardId, cost, x2, y2, tileW) {
+    const tileH = tileW * TILE_RATIO;
+    const side = tileH / 10;
+    ctx.save();
+    ctx.translate(x2 + tileW / 2, y2 + tileH / 2);
+    ctx.rotate(-4 * Math.PI / 180);
+    drawTilePair(cardId, -40 / 2, -57.77777777777778 / 2, tileW);
+    ctx.restore();
+    const label = `$${cost}`;
+    ctx.font = `13px ${FONT}`;
+    const pillW = Math.max(28, ctx.measureText(label).width + 14);
+    drawCoinsPill(x2 + (tileW + side - pillW) / 2, y2 + tileH + side + 6, label);
+    return tileH + side + 26;
+  }
+  function drawHelpAction(kind, hue, x2, y2, w2) {
+    const tileW = 40;
+    const tileH = tileW * TILE_RATIO;
+    const left = x2 + (w2 - tileW) / 2;
+    drawShopIcon(left, y2, tileW, tileH, hue, kind);
+    ctx.font = `13px ${FONT}`;
+    const pillW = Math.max(28, ctx.measureText("$0").width + 14);
+    drawCoinsPill(x2 + (w2 - pillW) / 2, y2 + tileH + 8, "$0");
+    return tileH + 28;
+  }
+  function drawHueButton(x2, y2, w2, h2, label, hue, onTap, disabled = false) {
+    const shade = getHueColor(hue);
+    ctx.save();
+    ctx.globalAlpha *= disabled ? 0.35 : 1;
+    const gradient = ctx.createLinearGradient(x2, y2, x2, y2 + h2);
+    gradient.addColorStop(0, alpha(shade("50"), 0.7));
+    gradient.addColorStop(1, alpha(shade("40"), 0.95));
+    ctx.fillStyle = gradient;
+    roundRect(ctx, x2, y2, w2, h2, 12);
+    ctx.fill();
+    ctx.strokeStyle = shade("30");
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.fillStyle = shade("90");
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.font = `16px ${FONT}`;
+    ctx.fillText(label, x2 + w2 / 2, y2 + h2 / 2, w2 - 12);
+    ctx.restore();
+    if (!disabled) hits.push({ x: x2, y: y2, w: w2, h: h2, onTap });
   }
   function drawSettings() {
     const copy = text();
@@ -8959,10 +8950,10 @@ if (g) {
       globalState.musicVolume = value;
     }, row);
     const locale = resolveLocale(globalState.locale);
-    const localeLabel = locale === "zh" ? "中文" : locale === "es" ? "Español" : "English";
+    const localeLabel = locale === "zh" ? "中文" : "English";
     button(row.x, box.y + box.h * 0.56, row.w, 52, `${copy.settings.language}：${localeLabel}`, () => {
       var _a;
-      const order = ["zh", "en", "es"];
+      const order = ["zh", "en"];
       const next = (_a = order[(order.indexOf(locale) + 1) % order.length]) != null ? _a : "zh";
       globalState.locale = next;
       play("click");
@@ -10396,7 +10387,7 @@ if (g) {
     const nextLabel = `${fill(copy.common.roundN, { round: run.round + 1 })} ›`;
     ctx.font = `18px ${FONT}`;
     const buttonW = Math.min(156, Math.max(112, ctx.measureText(nextLabel).width + 28));
-    drawBoneButton(area.x + area.w - buttonW, area.y, buttonW, 40, nextLabel, continueRun);
+    drawBoneButton(area.x, area.y, buttonW, 40, nextLabel, continueRun);
     const buyTop = area.y + 52;
     const buyH = drawShopItems(area.x, buyTop, area.w);
     drawOwnedDeck(area.x, buyTop + buyH + 10, area.w, area.y + area.h - buyTop - buyH - 10);
@@ -10968,7 +10959,7 @@ if (g) {
       const index = match.index;
       if (index > cursor) pieces.push({ text: source.slice(cursor, index) });
       const name = match[1];
-      const hue = name === "crackClass" ? "crack" : name === "bamClass" ? "bam" : name === "dotClass" ? "dot" : void 0;
+      const hue = name === "crackClass" || name === "whatajongClass" ? "crack" : name === "bamClass" ? "bam" : name === "dotClass" ? "dot" : void 0;
       if (match[2]) pieces.push({ text: match[2], hue });
       cursor = index + match[0].length;
       match = pattern.exec(source);
@@ -10976,23 +10967,30 @@ if (g) {
     if (cursor < source.length) pieces.push({ text: source.slice(cursor) });
     return pieces;
   }
+  function canBreakBefore(ch) {
+    var _a;
+    const code = (_a = ch.codePointAt(0)) != null ? _a : 0;
+    return code >= 11904 && code <= 40959 || code >= 63744 && code <= 64255 || code >= 65280 && code <= 65519 || code >= 131072 && code <= 195103;
+  }
   function wrapTutorial(pieces, maxWidth) {
     const tokens = [];
+    const sticky = /^[，。！？、；：」』）】》…·,.!?;:)\]}]$/;
     for (const piece of pieces) {
-      for (const part of piece.text.split(/(\s+)/)) {
-        if (!part) continue;
-        if (ctx.measureText(part).width <= maxWidth) {
-          tokens.push({ text: part, hue: piece.hue });
+      let word = "";
+      const pushWord = () => {
+        if (!word) return;
+        tokens.push({ text: word, hue: piece.hue });
+        word = "";
+      };
+      for (const ch of piece.text) {
+        if (/\s/.test(ch) || canBreakBefore(ch)) {
+          pushWord();
+          tokens.push({ text: ch, hue: piece.hue });
           continue;
         }
-        let rest = part;
-        while (rest) {
-          let count = rest.length;
-          while (count > 1 && ctx.measureText(rest.slice(0, count)).width > maxWidth) count -= 1;
-          tokens.push({ text: rest.slice(0, count), hue: piece.hue });
-          rest = rest.slice(count);
-        }
+        word += ch;
       }
+      pushWord();
     }
     const lines = [];
     let current = [];
@@ -11004,19 +11002,52 @@ if (g) {
         width = 0;
         return;
       }
+      const merged = [];
+      for (const piece of current) {
+        const last = merged[merged.length - 1];
+        if (last && last.hue === piece.hue) last.text += piece.text;
+        else merged.push({ text: piece.text, hue: piece.hue });
+      }
       lines.push({
-        pieces: current,
-        width: current.reduce((sum, piece) => sum + ctx.measureText(piece.text).width, 0)
+        pieces: merged,
+        width: merged.reduce((sum, piece) => sum + ctx.measureText(piece.text).width, 0)
       });
       current = [];
       width = 0;
     };
     for (const token of tokens) {
       const tokenWidth = ctx.measureText(token.text).width;
-      if (width > 0 && width + tokenWidth > maxWidth) flush();
-      if (!token.text.trim() && !current.length) continue;
-      current.push(token);
-      width += tokenWidth;
+      const overflow = width > 0 && width + tokenWidth > maxWidth;
+      if (overflow && sticky.test(token.text)) {
+        current.push(token);
+        width += tokenWidth;
+        continue;
+      }
+      if (overflow && tokenWidth <= maxWidth) flush();
+      if (tokenWidth <= maxWidth) {
+        if (!token.text.trim() && !current.length) continue;
+        current.push(token);
+        width += tokenWidth;
+        continue;
+      }
+      let rest = token.text;
+      while (rest) {
+        let count = rest.length;
+        const room = width > 0 ? maxWidth - width : maxWidth;
+        while (count > 1 && ctx.measureText(rest.slice(0, count)).width > room) count -= 1;
+        if (ctx.measureText(rest.slice(0, count)).width > room) {
+          if (current.length) {
+            flush();
+            continue;
+          }
+          count = 1;
+        }
+        const slice = rest.slice(0, count);
+        current.push({ text: slice, hue: token.hue });
+        width += ctx.measureText(slice).width;
+        rest = rest.slice(count);
+        if (rest) flush();
+      }
     }
     flush();
     return lines;

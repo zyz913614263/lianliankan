@@ -27,7 +27,6 @@ import {
 } from "./settings.css"
 
 const LOCALES: Record<Locale, string> = {
-  es: "Spanish",
   en: "English",
   zh: "中文",
 }
