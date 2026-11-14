@@ -12,6 +12,10 @@
     {
       "name": "package-assets",
       "root": "package-assets/"
+    },
+    {
+      "name": "package-audio",
+      "root": "package-audio/"
     }
   ]
 }

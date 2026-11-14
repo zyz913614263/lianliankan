@@ -1,4 +1,4 @@
-import { assetUrl } from "./assetUrl"
+import { audioUrl } from "./assetUrl"
 
 type VolumeGetter = () => number
 
@@ -84,6 +84,7 @@ type WebAudio = {
 }
 
 let webAudio: WebAudio | undefined
+let audioReady = false
 const buffers = new Map<string, AudioBuffer>()
 const inners = new Map<string, WechatMinigame.InnerAudioContext>()
 
@@ -96,7 +97,8 @@ function audioContext() {
 }
 
 export function preloadSounds() {
-  if (typeof wx === "undefined") return
+  if (typeof wx === "undefined" || audioReady) return
+  audioReady = true
   const ctx = audioContext()
   if (!ctx) return
   const fs = wx.getFileSystemManager() as {
@@ -106,20 +108,31 @@ export function preloadSounds() {
       fail?: () => void
     }) => void
   }
-  for (const track of SOUND_TRACKS) {
+  const queue = [...SOUND_TRACKS]
+  const pump = () => {
+    const track = queue.shift()
+    if (!track) return
+    const next = () => setTimeout(pump, 80)
     fs.readFile({
-      filePath: assetUrl("sounds/" + track + ".mp3"),
+      filePath: audioUrl("sounds/" + track + ".mp3"),
       success(res) {
-        ctx.decodeAudioData(res.data, (buffer) => {
-          buffers.set(track, buffer)
-        })
+        ctx.decodeAudioData(
+          res.data,
+          (buffer) => {
+            buffers.set(track, buffer)
+            next()
+          },
+          next,
+        )
       },
+      fail: next,
     })
   }
+  pump()
 }
 
 export function play(track: string) {
-  if (typeof wx === "undefined") return
+  if (typeof wx === "undefined" || !audioReady) return
   const volume = soundVolume()
   if (volume <= 0) return
 
@@ -140,7 +153,7 @@ export function play(track: string) {
   let inner = inners.get(track)
   if (!inner) {
     inner = wx.createInnerAudioContext()
-    inner.src = assetUrl("sounds/" + track + ".mp3")
+    inner.src = audioUrl("sounds/" + track + ".mp3")
     ;(inner as WechatMinigame.InnerAudioContext & { obeyMuteSwitch?: boolean }).obeyMuteSwitch = false
     inners.set(track, inner)
   }
@@ -154,10 +167,10 @@ export function play(track: string) {
 }
 
 export function playMusic(song: Song) {
-  if (typeof wx === "undefined") return
+  if (typeof wx === "undefined" || !audioReady) return
   if (!musicCtx) {
     musicCtx = wx.createInnerAudioContext()
-    musicCtx.src = assetUrl("music/sprite.mp3")
+    musicCtx.src = audioUrl("music/sprite.mp3")
     musicCtx.onTimeUpdate(() => {
       if (!musicCtx || !currentSong) return
       const clip = MUSIC[currentSong]

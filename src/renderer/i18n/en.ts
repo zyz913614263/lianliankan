@@ -53,6 +53,14 @@ export const en = {
     language: "Language",
     background: "Scene shade",
   },
+  leaderboard: {
+    title: "Ranks",
+    prompt: "Choose your name",
+    confirm: "OK",
+    empty: "No scores yet",
+    unranked: "No clears yet",
+    points: "{{points}} pts",
+  },
   material: {
     quartz: "quartz",
     obsidian: "obsidian",

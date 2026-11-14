@@ -44,7 +44,13 @@ declare namespace WechatMinigame {
   }
 
   interface LoadTask {
-    onProgressUpdate: (cb: (res: { progress: number }) => void) => void
+    onProgressUpdate: (
+      cb: (res: {
+        progress: number
+        totalBytesWritten?: number
+        totalBytesExpectedToWrite?: number
+      }) => void,
+    ) => void
   }
 
   interface Canvas {
@@ -77,6 +83,14 @@ interface Wx {
   removeStorageSync: (key: string) => void
   loadFont: (path: string) => string
   setKeepScreenOn: (options: { keepScreenOn: boolean }) => void
+  showKeyboard?: (options: {
+    defaultValue?: string
+    maxLength?: number
+    confirmType?: "done" | "next" | "search" | "go" | "send"
+  }) => void
+  hideKeyboard?: () => void
+  onKeyboardInput?: (cb: (res: { value: string }) => void) => void
+  onKeyboardConfirm?: (cb: (res: { value: string }) => void) => void
   getFileSystemManager: () => {
     readFileSync: (path: string, encoding: string) => string
   }

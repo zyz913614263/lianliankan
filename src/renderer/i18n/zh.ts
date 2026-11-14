@@ -54,6 +54,14 @@ export const zh = {
     language: "语言",
     background: "背景明暗",
   },
+  leaderboard: {
+    title: "排行榜",
+    prompt: "请设置你的名字",
+    confirm: "确定",
+    empty: "还没有成绩",
+    unranked: "尚未通关",
+    points: "{{points}} 分",
+  },
   material: {
     quartz: "石英",
     obsidian: "黑曜石",

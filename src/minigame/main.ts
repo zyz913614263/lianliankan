@@ -67,13 +67,14 @@ import {
   FLOATING_NUMBER_DURATION,
 } from "@/state/animationState"
 import { bindVolumes, play, playMusic, preloadSounds, syncMusicVolume } from "./audio"
+import { type RankEntry, loadBoard, publishScore } from "./leaderboard"
 
 const TILE_RATIO = 13 / 9
 const DECK_CAPACITY = 163
 let FONT = '"Microsoft YaHei", "PingFang SC", sans-serif'
 const DICTS = { zh, en } as const
 
-type View = "home" | "help" | "settings" | "new" | "play"
+type View = "home" | "help" | "settings" | "rank" | "new" | "play"
 type Hit = {
   x: number
   y: number
@@ -106,7 +107,13 @@ let safeLeft = 0
 let devtools = false
 let dpr = 1
 let progress = 0
-let status = "正在加载牌面和音效…"
+let status = "正在加载牌面…"
+let downloadSpeed = 0
+let downloadBytes = 0
+let downloadTotal = 0
+let speedStamp = 0
+let speedBytes = 0
+let audioDownloading = false
 let booted = false
 let view: View = "home"
 let helpStep = 0
@@ -150,6 +157,10 @@ let game: ReturnType<typeof createGameState>
 let deck: ReturnType<typeof createDeckState>
 let tiles: ReturnType<typeof createTileState>
 let globalState: ReturnType<typeof createGlobalState>
+let rankName = ""
+let rankDraft = ""
+let rankEntries: RankEntry[] = []
+let rankKeyboard = false
 
 function roundTitle(round: number) {
   const copy = text()
@@ -191,6 +202,17 @@ function boot() {
   }
 
   loadAssets("package-assets")
+  const board = loadBoard()
+  rankName = board.name
+  rankEntries = board.entries
+  wx.onKeyboardInput?.((res) => {
+    if (view !== "rank") return
+    rankDraft = res.value.slice(0, 12)
+  })
+  wx.onKeyboardConfirm?.((res) => {
+    if (view !== "rank") return
+    commitRankName(res.value)
+  })
 
   wx.onTouchStart((event) => {
     const touch = event.touches[0]
@@ -260,27 +282,63 @@ function boot() {
   })
 }
 
+function resetDownloadMeter() {
+  downloadSpeed = 0
+  downloadBytes = 0
+  downloadTotal = 0
+  speedStamp = 0
+  speedBytes = 0
+}
+
+function noteDownload(res: {
+  progress: number
+  totalBytesWritten?: number
+  totalBytesExpectedToWrite?: number
+}) {
+  progress = res.progress
+  if (typeof res.totalBytesWritten === "number") downloadBytes = res.totalBytesWritten
+  if (typeof res.totalBytesExpectedToWrite === "number") downloadTotal = res.totalBytesExpectedToWrite
+  const written = res.totalBytesWritten
+  if (typeof written !== "number") return
+  const now = Date.now()
+  if (speedStamp <= 0) {
+    speedStamp = now
+    speedBytes = written
+    return
+  }
+  const dt = (now - speedStamp) / 1000
+  if (dt < 0.3) return
+  const instant = Math.max(0, written - speedBytes) / dt
+  downloadSpeed = downloadSpeed > 0 ? downloadSpeed * 0.6 + instant * 0.4 : instant
+  speedStamp = now
+  speedBytes = written
+}
+
+function formatBytes(bytes: number) {
+  if (bytes >= 1024 * 1024) return (bytes / (1024 * 1024)).toFixed(1) + " MB"
+  if (bytes >= 1024) return Math.round(bytes / 1024) + " KB"
+  return Math.round(bytes) + " B"
+}
+
+function formatSpeed(bytesPerSec: number) {
+  if (bytesPerSec <= 0) return ""
+  if (bytesPerSec >= 1024 * 1024) return (bytesPerSec / (1024 * 1024)).toFixed(1) + " MB/s"
+  if (bytesPerSec >= 1024) return Math.round(bytesPerSec / 1024) + " KB/s"
+  return Math.round(bytesPerSec) + " B/s"
+}
+
+function downloadCaption() {
+  const amount = downloadTotal > 0 ? formatBytes(downloadBytes) + " / " + formatBytes(downloadTotal) : ""
+  const speed = formatSpeed(downloadSpeed)
+  return [amount, speed].filter(Boolean).join("  ")
+}
+
 function loadAssets(name: string) {
+  resetDownloadMeter()
   const task = wx.loadSubpackage({
     name,
     success() {
-      for (const [file, packed] of Object.entries(__ASSET_PACK__)) {
-        const image = wx.createImage()
-        image.onload = () => {}
-        image.onerror = () => {}
-        image.src = assetUrl(packed)
-        images.set(file, image)
-      }
-      try {
-        const family = wx.loadFont(assetUrl("fonts/BraveGates.ttf"))
-        if (family) {
-          FONT = `"${family}", "Microsoft YaHei", "PingFang SC", sans-serif`
-        }
-      } catch {
-        // 字体只在主包白名单内可加载，失败时继续用系统字体。
-      }
-      preloadSounds()
-      createRoot(startGame)
+      loadImages()
     },
     fail(err) {
       if (name === "package-assets") {
@@ -292,9 +350,67 @@ function loadAssets(name: string) {
     },
   })
   task?.onProgressUpdate?.((res) => {
-    progress = res.progress
+    noteDownload(res)
     if (!booted) drawLoading()
   })
+}
+
+let tilesReady = false
+
+function loadImages() {
+  const entries = Object.entries(__ASSET_PACK__)
+  if (!entries.length) {
+    finishTiles()
+    return
+  }
+  let pending = entries.length
+  const timer = setTimeout(finishTiles, 8000)
+  const done = () => {
+    pending -= 1
+    if (pending > 0) return
+    clearTimeout(timer)
+    finishTiles()
+  }
+  for (const [file, packed] of entries) {
+    const image = wx.createImage()
+    image.onload = done
+    image.onerror = done
+    image.src = assetUrl(packed)
+    images.set(file, image)
+  }
+}
+
+function finishTiles() {
+  if (tilesReady) return
+  tilesReady = true
+  try {
+    const family = wx.loadFont(assetUrl("fonts/BraveGates.ttf"))
+    if (family) {
+      FONT = `"${family}", "Microsoft YaHei", "PingFang SC", sans-serif`
+    }
+  } catch {
+    // 字体只在主包白名单内可加载，失败时继续用系统字体。
+  }
+  progress = 100
+  createRoot(startGame)
+  loadAudio("package-audio")
+}
+
+function loadAudio(name: string) {
+  audioDownloading = true
+  resetDownloadMeter()
+  const task = wx.loadSubpackage({
+    name,
+    success() {
+      audioDownloading = false
+      preloadSounds()
+    },
+    fail() {
+      if (name === "package-audio") loadAudio("package-audio/")
+      else audioDownloading = false
+    },
+  })
+  task?.onProgressUpdate?.(noteDownload)
 }
 
 function startGame() {
@@ -427,6 +543,27 @@ function drawLoading() {
     5,
   )
   ctx.fill()
+  const caption = downloadCaption()
+  if (!caption) return
+  ctx.fillStyle = "#6b5b45"
+  ctx.font = `14px ${FONT}`
+  ctx.fillText(caption, viewW / 2, viewH / 2 + 68, barW)
+}
+
+function drawAudioSpeed() {
+  const caption = downloadCaption()
+  if (!caption) return
+  const label = "音效 " + caption
+  const y = viewH - Math.max(16, safeBottom) - 18
+  ctx.font = `14px ${FONT}`
+  const width = Math.min(viewW - 32, ctx.measureText(label).width + 20)
+  ctx.fillStyle = "rgba(18,12,8,0.72)"
+  roundRect(ctx, (viewW - width) / 2, y - 12, width, 24, 8)
+  ctx.fill()
+  ctx.fillStyle = "#fffaf3"
+  ctx.textAlign = "center"
+  ctx.textBaseline = "middle"
+  ctx.fillText(label, viewW / 2, y, width - 16)
 }
 
 function draw() {
@@ -443,8 +580,10 @@ function draw() {
   if (view === "home") drawHome()
   else if (view === "help") drawHelp()
   else if (view === "settings") drawSettings()
+  else if (view === "rank") drawRank()
   else if (view === "new") drawNewRun()
   else drawPlay()
+  if (audioDownloading) drawAudioSpeed()
 }
 
 function paintImage(
@@ -545,6 +684,122 @@ function drawHome() {
   menuButton(copy.settings.title, "tiles/dragong.webp", x, y0 + gap * 2, buttonW, buttonH, "#3b9a36", () => {
     view = "settings"
     play("click")
+  })
+}
+
+function standing() {
+  const cleared = run.stage === "game" ? run.round - 1 : run.round
+  return { round: Math.max(0, cleared), points: Math.max(0, run.totalPoints) }
+}
+
+function openRank() {
+  const board = loadBoard()
+  rankName = board.name
+  rankDraft = board.name
+  rankEntries = board.entries
+  view = "rank"
+  if (!rankName) showRankKeyboard()
+  else rankEntries = publishScore(rankName, standing().round, standing().points).entries
+  play("click")
+}
+
+function showRankKeyboard() {
+  rankKeyboard = true
+  wx.showKeyboard?.({ defaultValue: rankDraft, maxLength: 12, confirmType: "done" })
+}
+
+function hideRankKeyboard() {
+  if (!rankKeyboard) return
+  rankKeyboard = false
+  wx.hideKeyboard?.()
+}
+
+function commitRankName(value: string) {
+  const name = value.trim().slice(0, 12)
+  if (!name) return
+  rankName = name
+  rankDraft = name
+  hideRankKeyboard()
+  rankEntries = publishScore(name, standing().round, standing().points).entries
+  play("click")
+}
+
+function closeRank() {
+  hideRankKeyboard()
+  view = "home"
+  play("click")
+}
+
+function drawRank() {
+  const copy = text()
+  const box = sheet(480)
+  panel(box.x, box.y, box.w, box.h)
+  ctx.fillStyle = "#3a2a1a"
+  ctx.textAlign = "center"
+  ctx.textBaseline = "middle"
+  ctx.font = `32px ${FONT}`
+  ctx.fillText(copy.leaderboard.title, box.x + box.w / 2, box.y + 40, box.w - 32)
+  if (!rankName) drawRankName(box)
+  else drawRankList(box)
+  const bw = Math.min(240, box.w - 48)
+  button(box.x + (box.w - bw) / 2, box.y + box.h - 72, bw, 48, copy.common.close, closeRank, "#4c4635")
+}
+
+function drawRankName(box: Box) {
+  const copy = text()
+  ctx.fillStyle = "#3a2a1a"
+  ctx.textAlign = "center"
+  ctx.textBaseline = "middle"
+  ctx.font = `20px ${FONT}`
+  ctx.fillText(copy.leaderboard.prompt, box.x + box.w / 2, box.y + box.h * 0.28, box.w - 48)
+  const field = { x: box.x + 32, y: box.y + box.h * 0.36, w: box.w - 64, h: 52 }
+  ctx.fillStyle = "#fffaf3"
+  roundRect(ctx, field.x, field.y, field.w, field.h, 12)
+  ctx.fill()
+  ctx.strokeStyle = "#8a5a2c"
+  ctx.lineWidth = 2
+  ctx.stroke()
+  ctx.fillStyle = rankDraft ? "#3a2a1a" : "#b3ad9b"
+  ctx.font = `22px ${FONT}`
+  ctx.fillText(rankDraft || copy.leaderboard.prompt, field.x + field.w / 2, field.y + field.h / 2, field.w - 24)
+  hits.push({ ...field, onTap: showRankKeyboard })
+  const bw = Math.min(240, box.w - 48)
+  button(box.x + (box.w - bw) / 2, field.y + 76, bw, 48, copy.leaderboard.confirm, () => {
+    commitRankName(rankDraft)
+  }, "#3b9a36")
+}
+
+function drawRankList(box: Box) {
+  const copy = text()
+  if (!rankEntries.length) {
+    ctx.fillStyle = "#3a2a1a"
+    ctx.textAlign = "center"
+    ctx.font = `20px ${FONT}`
+    ctx.fillText(copy.leaderboard.empty, box.x + box.w / 2, box.y + box.h * 0.45, box.w - 48)
+    return
+  }
+  const rowH = 48
+  const top = box.y + 72
+  const bottom = box.y + box.h - 88
+  rankEntries.forEach((entry, index) => {
+    const y = top + index * (rowH + 8)
+    if (y + rowH > bottom) return
+    const mine = entry.name === rankName
+    ctx.fillStyle = mine ? "rgba(59,154,54,0.18)" : "rgba(255,250,243,0.72)"
+    roundRect(ctx, box.x + 20, y, box.w - 40, rowH, 10)
+    ctx.fill()
+    ctx.fillStyle = "#3a2a1a"
+    ctx.textAlign = "left"
+    ctx.textBaseline = "middle"
+    ctx.font = `18px ${FONT}`
+    ctx.fillText(`${index + 1}`, box.x + 32, y + rowH / 2)
+    ctx.fillText(entry.name, box.x + 64, y + rowH / 2, box.w * 0.34)
+    ctx.textAlign = "right"
+    const progress = entry.round > 0 ? roundTitle(entry.round) : copy.leaderboard.unranked
+    ctx.font = `14px ${FONT}`
+    ctx.fillText(progress, box.x + box.w - 32, y + 16, box.w * 0.42)
+    ctx.font = `16px ${FONT}`
+    ctx.fillText(fill(copy.leaderboard.points, { points: entry.points }), box.x + box.w - 32, y + 34, box.w * 0.42)
   })
 }
 
@@ -2254,6 +2509,7 @@ function goNext() {
     run.totalPoints += total
     run.stage = nextStage()
   })
+  if (rankName) rankEntries = publishScore(rankName, standing().round, standing().points).entries
   play("click")
 }
 

@@ -96,11 +96,16 @@ if (g) {
 (function() {
   "use strict";
   var _map, _keyTriggers, _valueTriggers, _triggers;
-  function assetUrl(path) {
-    const codes = [112, 97, 99, 107, 97, 103, 101, 45, 97, 115, 115, 101, 116, 115];
+  function joinRoot(codes, path) {
     let root = "";
     for (let i2 = 0; i2 < codes.length; i2++) root += String.fromCharCode(codes[i2]);
     return root + "/" + path;
+  }
+  function assetUrl(path) {
+    return joinRoot([112, 97, 99, 107, 97, 103, 101, 45, 97, 115, 115, 101, 116, 115], path);
+  }
+  function audioUrl(path) {
+    return joinRoot([112, 97, 99, 107, 97, 103, 101, 45, 97, 117, 100, 105, 111], path);
   }
   const en$1 = {
     layout: {
@@ -155,6 +160,14 @@ if (g) {
       goBack: "Go back home",
       language: "Language",
       background: "Scene shade"
+    },
+    leaderboard: {
+      title: "Ranks",
+      prompt: "Choose your name",
+      confirm: "OK",
+      empty: "No scores yet",
+      unranked: "No clears yet",
+      points: "{{points}} pts"
     },
     material: {
       quartz: "quartz",
@@ -428,6 +441,14 @@ if (g) {
       language: "语言",
       background: "背景明暗"
     },
+    leaderboard: {
+      title: "排行榜",
+      prompt: "请设置你的名字",
+      confirm: "确定",
+      empty: "还没有成绩",
+      unranked: "尚未通关",
+      points: "{{points}} 分"
+    },
     material: {
       quartz: "石英",
       obsidian: "黑曜石",
@@ -696,6 +717,7 @@ if (g) {
     "sparrow"
   ];
   let webAudio;
+  let audioReady = false;
   const buffers = /* @__PURE__ */ new Map();
   const inners = /* @__PURE__ */ new Map();
   function audioContext() {
@@ -706,24 +728,36 @@ if (g) {
     return webAudio;
   }
   function preloadSounds() {
-    if (typeof wx === "undefined") return;
+    if (typeof wx === "undefined" || audioReady) return;
+    audioReady = true;
     const ctx2 = audioContext();
     if (!ctx2) return;
     const fs2 = wx.getFileSystemManager();
-    for (const track of SOUND_TRACKS) {
+    const queue = [...SOUND_TRACKS];
+    const pump = () => {
+      const track = queue.shift();
+      if (!track) return;
+      const next = () => setTimeout(pump, 80);
       fs2.readFile({
-        filePath: assetUrl("sounds/" + track + ".mp3"),
+        filePath: audioUrl("sounds/" + track + ".mp3"),
         success(res) {
-          ctx2.decodeAudioData(res.data, (buffer) => {
-            buffers.set(track, buffer);
-          });
-        }
+          ctx2.decodeAudioData(
+            res.data,
+            (buffer) => {
+              buffers.set(track, buffer);
+              next();
+            },
+            next
+          );
+        },
+        fail: next
       });
-    }
+    };
+    pump();
   }
   function play(track) {
     var _a;
-    if (typeof wx === "undefined") return;
+    if (typeof wx === "undefined" || !audioReady) return;
     const volume = soundVolume();
     if (volume <= 0) return;
     const ctx2 = audioContext();
@@ -742,7 +776,7 @@ if (g) {
     let inner = inners.get(track);
     if (!inner) {
       inner = wx.createInnerAudioContext();
-      inner.src = assetUrl("sounds/" + track + ".mp3");
+      inner.src = audioUrl("sounds/" + track + ".mp3");
       inner.obeyMuteSwitch = false;
       inners.set(track, inner);
     }
@@ -754,10 +788,10 @@ if (g) {
     inner.play();
   }
   function playMusic(song) {
-    if (typeof wx === "undefined") return;
+    if (typeof wx === "undefined" || !audioReady) return;
     if (!musicCtx) {
       musicCtx = wx.createInnerAudioContext();
-      musicCtx.src = assetUrl("music/sprite.mp3");
+      musicCtx.src = audioUrl("music/sprite.mp3");
       musicCtx.onTimeUpdate(() => {
         if (!musicCtx || !currentSong) return;
         const clip2 = MUSIC[currentSong];
@@ -8378,6 +8412,54 @@ if (g) {
       points: 276
     }
   };
+  const KEY = "whatajong-leaderboard-v1";
+  const MAX_ROWS = 20;
+  function emptyBoard() {
+    return { name: "", entries: [] };
+  }
+  function readRaw() {
+    try {
+      const value = wx.getStorageSync(KEY);
+      return typeof value === "string" ? value : "";
+    } catch (e2) {
+      return "";
+    }
+  }
+  function loadBoard() {
+    const raw = readRaw();
+    if (!raw) return emptyBoard();
+    try {
+      const parsed = JSON.parse(raw);
+      const name = typeof parsed.name === "string" ? parsed.name : "";
+      const entries = Array.isArray(parsed.entries) ? parsed.entries.filter(
+        (entry) => !!entry && typeof entry.name === "string" && typeof entry.round === "number" && typeof entry.points === "number"
+      ) : [];
+      return { name, entries };
+    } catch (e2) {
+      return emptyBoard();
+    }
+  }
+  function saveBoard(board) {
+    wx.setStorageSync(KEY, JSON.stringify(board));
+  }
+  function better(next, current) {
+    if (next.round !== current.round) return next.round > current.round;
+    return next.points > current.points;
+  }
+  function publishScore(name, round, points) {
+    const trimmed = name.trim();
+    if (!trimmed) return loadBoard();
+    const board = loadBoard();
+    board.name = trimmed;
+    const next = { name: trimmed, round: Math.max(0, round), points: Math.max(0, points) };
+    const index = board.entries.findIndex((entry) => entry.name === trimmed);
+    if (index < 0) board.entries.push(next);
+    else if (better(next, board.entries[index])) board.entries[index] = next;
+    board.entries.sort((a2, b2) => b2.round - a2.round || b2.points - a2.points || a2.name.localeCompare(b2.name));
+    board.entries = board.entries.slice(0, MAX_ROWS);
+    saveBoard(board);
+    return board;
+  }
   var define_ASSET_PACK_default = { "backgrounds/0.webp": "backgrounds/0.jpg", "backgrounds/1.webp": "backgrounds/1.jpg", "backgrounds/2.webp": "backgrounds/2.jpg", "backgrounds/3.webp": "backgrounds/3.jpg", "backgrounds/4.webp": "backgrounds/4.jpg", "backgrounds/5.webp": "backgrounds/5.jpg", "sprites/muzzle.webp": "sprites/muzzle.png", "sprites/smoke.webp": "sprites/smoke.png", "textures/2.webp": "textures/2.jpg", "tiles/bam1.webp": "tiles/bam1.png", "tiles/bam2.webp": "tiles/bam2.png", "tiles/bam3.webp": "tiles/bam3.png", "tiles/bam4.webp": "tiles/bam4.png", "tiles/bam5.webp": "tiles/bam5.png", "tiles/bam6.webp": "tiles/bam6.png", "tiles/bam7.webp": "tiles/bam7.png", "tiles/bam8.webp": "tiles/bam8.png", "tiles/bam9.webp": "tiles/bam9.png", "tiles/crack1.webp": "tiles/crack1.png", "tiles/crack2.webp": "tiles/crack2.png", "tiles/crack3.webp": "tiles/crack3.png", "tiles/crack4.webp": "tiles/crack4.png", "tiles/crack5.webp": "tiles/crack5.png", "tiles/crack6.webp": "tiles/crack6.png", "tiles/crack7.webp": "tiles/crack7.png", "tiles/crack8.webp": "tiles/crack8.png", "tiles/crack9.webp": "tiles/crack9.png", "tiles/dot1.webp": "tiles/dot1.png", "tiles/dot2.webp": "tiles/dot2.png", "tiles/dot3.webp": "tiles/dot3.png", "tiles/dot4.webp": "tiles/dot4.png", "tiles/dot5.webp": "tiles/dot5.png", "tiles/dot6.webp": "tiles/dot6.png", "tiles/dot7.webp": "tiles/dot7.png", "tiles/dot8.webp": "tiles/dot8.png", "tiles/dot9.webp": "tiles/dot9.png", "tiles/dragonb.webp": "tiles/dragonb.png", "tiles/dragong.webp": "tiles/dragong.png", "tiles/dragonk.webp": "tiles/dragonk.png", "tiles/dragonr.webp": "tiles/dragonr.png", "tiles/elementb1.webp": "tiles/elementb1.png", "tiles/elementb2.webp": "tiles/elementb2.png", "tiles/elementg1.webp": "tiles/elementg1.png", "tiles/elementg2.webp": "tiles/elementg2.png", "tiles/elementk1.webp": "tiles/elementk1.png", "tiles/elementk2.webp": "tiles/elementk2.png", "tiles/elementr1.webp": "tiles/elementr1.png", "tiles/elementr2.webp": "tiles/elementr2.png", "tiles/flower1.webp": "tiles/flower1.png", "tiles/flower2.webp": "tiles/flower2.png", "tiles/flower3.webp": "tiles/flower3.png", "tiles/frogb.webp": "tiles/frogb.png", "tiles/frogg.webp": "tiles/frogg.png", "tiles/frogr.webp": "tiles/frogr.png", "tiles/gemb.webp": "tiles/gemb.png", "tiles/gemg.webp": "tiles/gemg.png", "tiles/gemk.webp": "tiles/gemk.png", "tiles/gemr.webp": "tiles/gemr.png", "tiles/joker.webp": "tiles/joker.png", "tiles/lotusb.webp": "tiles/lotusb.png", "tiles/lotusg.webp": "tiles/lotusg.png", "tiles/lotusr.webp": "tiles/lotusr.png", "tiles/mutation1.webp": "tiles/mutation1.png", "tiles/mutation2.webp": "tiles/mutation2.png", "tiles/mutation3.webp": "tiles/mutation3.png", "tiles/phoenix.webp": "tiles/phoenix.png", "tiles/rabbitb.webp": "tiles/rabbitb.png", "tiles/rabbitg.webp": "tiles/rabbitg.png", "tiles/rabbitr.webp": "tiles/rabbitr.png", "tiles/shadowb.webp": "tiles/shadowb.png", "tiles/shadowg.webp": "tiles/shadowg.png", "tiles/shadowr.webp": "tiles/shadowr.png", "tiles/sparrowb.webp": "tiles/sparrowb.png", "tiles/sparrowg.webp": "tiles/sparrowg.png", "tiles/sparrowr.webp": "tiles/sparrowr.png", "tiles/taijitub1.webp": "tiles/taijitub1.png", "tiles/taijitub2.webp": "tiles/taijitub2.png", "tiles/taijitug1.webp": "tiles/taijitug1.png", "tiles/taijitug2.webp": "tiles/taijitug2.png", "tiles/taijitur1.webp": "tiles/taijitur1.png", "tiles/taijitur2.webp": "tiles/taijitur2.png", "tiles/winde.webp": "tiles/winde.png", "tiles/windn.webp": "tiles/windn.png", "tiles/winds.webp": "tiles/winds.png", "tiles/windw.webp": "tiles/windw.png" };
   const TILE_RATIO = 13 / 9;
   const DECK_CAPACITY = 163;
@@ -8394,7 +8476,13 @@ if (g) {
   let devtools = false;
   let dpr = 1;
   let progress = 0;
-  let status = "正在加载牌面和音效…";
+  let status = "正在加载牌面…";
+  let downloadSpeed = 0;
+  let downloadBytes = 0;
+  let downloadTotal = 0;
+  let speedStamp = 0;
+  let speedBytes = 0;
+  let audioDownloading = false;
   let booted = false;
   let view = "home";
   let helpStep = 0;
@@ -8437,6 +8525,10 @@ if (g) {
   let deck;
   let tiles;
   let globalState;
+  let rankName = "";
+  let rankDraft = "";
+  let rankEntries = [];
+  let rankKeyboard = false;
   function roundTitle(round) {
     const copy = text();
     const progress2 = roundProgress(round);
@@ -8462,6 +8554,7 @@ if (g) {
     return DICTS[resolveLocale(globalState.locale)];
   }
   function boot() {
+    var _a, _b;
     canvas = wx.createCanvas();
     ctx = canvas.getContext("2d");
     resize();
@@ -8472,12 +8565,23 @@ if (g) {
     } catch (e2) {
     }
     loadAssets("package-assets");
+    const board = loadBoard();
+    rankName = board.name;
+    rankEntries = board.entries;
+    (_a = wx.onKeyboardInput) == null ? void 0 : _a.call(wx, (res) => {
+      if (view !== "rank") return;
+      rankDraft = res.value.slice(0, 12);
+    });
+    (_b = wx.onKeyboardConfirm) == null ? void 0 : _b.call(wx, (res) => {
+      if (view !== "rank") return;
+      commitRankName(res.value);
+    });
     wx.onTouchStart((event) => {
-      var _a, _b;
+      var _a2, _b2;
       const touch = event.touches[0];
       if (!touch || !booted) return;
-      const x2 = (_a = touch.x) != null ? _a : touch.clientX;
-      const y2 = (_b = touch.y) != null ? _b : touch.clientY;
+      const x2 = (_a2 = touch.x) != null ? _a2 : touch.clientX;
+      const y2 = (_b2 = touch.y) != null ? _b2 : touch.clientY;
       const hit = [...hits].reverse().find(
         (box) => x2 >= box.x && x2 <= box.x + box.w && y2 >= box.y && y2 <= box.y + box.h
       );
@@ -8501,20 +8605,20 @@ if (g) {
       hit.onTap();
     });
     wx.onTouchMove((event) => {
-      var _a;
+      var _a2;
       if (!deckDragging) return;
       const touch = event.touches[0];
       if (!touch) return;
-      const y2 = (_a = touch.y) != null ? _a : touch.clientY;
+      const y2 = (_a2 = touch.y) != null ? _a2 : touch.clientY;
       deckScroll = Math.min(deckScrollMax, Math.max(0, deckScroll - (y2 - deckLastY)));
       deckLastY = y2;
     });
     wx.onTouchMove((event) => {
-      var _a;
+      var _a2;
       if (!helpDragging) return;
       const touch = event.touches[0];
       if (!touch) return;
-      const y2 = (_a = touch.y) != null ? _a : touch.clientY;
+      const y2 = (_a2 = touch.y) != null ? _a2 : touch.clientY;
       helpScroll = Math.min(helpScrollMax, Math.max(0, helpScroll - (y2 - deckLastY)));
       deckLastY = y2;
     });
@@ -8523,29 +8627,55 @@ if (g) {
       helpDragging = false;
     });
   }
+  function resetDownloadMeter() {
+    downloadSpeed = 0;
+    downloadBytes = 0;
+    downloadTotal = 0;
+    speedStamp = 0;
+    speedBytes = 0;
+  }
+  function noteDownload(res) {
+    progress = res.progress;
+    if (typeof res.totalBytesWritten === "number") downloadBytes = res.totalBytesWritten;
+    if (typeof res.totalBytesExpectedToWrite === "number") downloadTotal = res.totalBytesExpectedToWrite;
+    const written = res.totalBytesWritten;
+    if (typeof written !== "number") return;
+    const now = Date.now();
+    if (speedStamp <= 0) {
+      speedStamp = now;
+      speedBytes = written;
+      return;
+    }
+    const dt2 = (now - speedStamp) / 1e3;
+    if (dt2 < 0.3) return;
+    const instant = Math.max(0, written - speedBytes) / dt2;
+    downloadSpeed = downloadSpeed > 0 ? downloadSpeed * 0.6 + instant * 0.4 : instant;
+    speedStamp = now;
+    speedBytes = written;
+  }
+  function formatBytes(bytes) {
+    if (bytes >= 1024 * 1024) return (bytes / (1024 * 1024)).toFixed(1) + " MB";
+    if (bytes >= 1024) return Math.round(bytes / 1024) + " KB";
+    return Math.round(bytes) + " B";
+  }
+  function formatSpeed(bytesPerSec) {
+    if (bytesPerSec <= 0) return "";
+    if (bytesPerSec >= 1024 * 1024) return (bytesPerSec / (1024 * 1024)).toFixed(1) + " MB/s";
+    if (bytesPerSec >= 1024) return Math.round(bytesPerSec / 1024) + " KB/s";
+    return Math.round(bytesPerSec) + " B/s";
+  }
+  function downloadCaption() {
+    const amount = downloadTotal > 0 ? formatBytes(downloadBytes) + " / " + formatBytes(downloadTotal) : "";
+    const speed = formatSpeed(downloadSpeed);
+    return [amount, speed].filter(Boolean).join("  ");
+  }
   function loadAssets(name) {
     var _a;
+    resetDownloadMeter();
     const task = wx.loadSubpackage({
       name,
       success() {
-        for (const [file, packed] of Object.entries(define_ASSET_PACK_default)) {
-          const image = wx.createImage();
-          image.onload = () => {
-          };
-          image.onerror = () => {
-          };
-          image.src = assetUrl(packed);
-          images.set(file, image);
-        }
-        try {
-          const family = wx.loadFont(assetUrl("fonts/BraveGates.ttf"));
-          if (family) {
-            FONT = `"${family}", "Microsoft YaHei", "PingFang SC", sans-serif`;
-          }
-        } catch (e2) {
-        }
-        preloadSounds();
-        createRoot(startGame);
+        loadImages();
       },
       fail(err) {
         if (name === "package-assets") {
@@ -8557,9 +8687,63 @@ if (g) {
       }
     });
     (_a = task == null ? void 0 : task.onProgressUpdate) == null ? void 0 : _a.call(task, (res) => {
-      progress = res.progress;
+      noteDownload(res);
       if (!booted) drawLoading();
     });
+  }
+  let tilesReady = false;
+  function loadImages() {
+    const entries = Object.entries(define_ASSET_PACK_default);
+    if (!entries.length) {
+      finishTiles();
+      return;
+    }
+    let pending = entries.length;
+    const timer = setTimeout(finishTiles, 8e3);
+    const done = () => {
+      pending -= 1;
+      if (pending > 0) return;
+      clearTimeout(timer);
+      finishTiles();
+    };
+    for (const [file, packed] of entries) {
+      const image = wx.createImage();
+      image.onload = done;
+      image.onerror = done;
+      image.src = assetUrl(packed);
+      images.set(file, image);
+    }
+  }
+  function finishTiles() {
+    if (tilesReady) return;
+    tilesReady = true;
+    try {
+      const family = wx.loadFont(assetUrl("fonts/BraveGates.ttf"));
+      if (family) {
+        FONT = `"${family}", "Microsoft YaHei", "PingFang SC", sans-serif`;
+      }
+    } catch (e2) {
+    }
+    progress = 100;
+    createRoot(startGame);
+    loadAudio("package-audio");
+  }
+  function loadAudio(name) {
+    var _a;
+    audioDownloading = true;
+    resetDownloadMeter();
+    const task = wx.loadSubpackage({
+      name,
+      success() {
+        audioDownloading = false;
+        preloadSounds();
+      },
+      fail() {
+        if (name === "package-audio") loadAudio("package-audio/");
+        else audioDownloading = false;
+      }
+    });
+    (_a = task == null ? void 0 : task.onProgressUpdate) == null ? void 0 : _a.call(task, noteDownload);
   }
   function startGame() {
     globalState = createGlobalState();
@@ -8673,6 +8857,26 @@ if (g) {
       5
     );
     ctx.fill();
+    const caption = downloadCaption();
+    if (!caption) return;
+    ctx.fillStyle = "#6b5b45";
+    ctx.font = `14px ${FONT}`;
+    ctx.fillText(caption, viewW / 2, viewH / 2 + 68, barW);
+  }
+  function drawAudioSpeed() {
+    const caption = downloadCaption();
+    if (!caption) return;
+    const label = "音效 " + caption;
+    const y2 = viewH - Math.max(16, safeBottom) - 18;
+    ctx.font = `14px ${FONT}`;
+    const width = Math.min(viewW - 32, ctx.measureText(label).width + 20);
+    ctx.fillStyle = "rgba(18,12,8,0.72)";
+    roundRect(ctx, (viewW - width) / 2, y2 - 12, width, 24, 8);
+    ctx.fill();
+    ctx.fillStyle = "#fffaf3";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(label, viewW / 2, y2, width - 16);
   }
   function draw() {
     hits = [];
@@ -8688,8 +8892,10 @@ if (g) {
     if (view === "home") drawHome();
     else if (view === "help") drawHelp();
     else if (view === "settings") drawSettings();
+    else if (view === "rank") drawRank();
     else if (view === "new") drawNewRun();
     else drawPlay();
+    if (audioDownloading) drawAudioSpeed();
   }
   function paintImage(image, dx, dy, dw, dh) {
     if (!image || image.width <= 0 || image.height <= 0 || dw <= 0 || dh <= 0) return;
@@ -8775,6 +8981,105 @@ if (g) {
     menuButton(copy.settings.title, "tiles/dragong.webp", x2, y0 + gap * 2, buttonW, buttonH, "#3b9a36", () => {
       view = "settings";
       play("click");
+    });
+  }
+  function standing() {
+    const cleared = run.stage === "game" ? run.round - 1 : run.round;
+    return { round: Math.max(0, cleared), points: Math.max(0, run.totalPoints) };
+  }
+  function showRankKeyboard() {
+    var _a;
+    rankKeyboard = true;
+    (_a = wx.showKeyboard) == null ? void 0 : _a.call(wx, { defaultValue: rankDraft, maxLength: 12, confirmType: "done" });
+  }
+  function hideRankKeyboard() {
+    var _a;
+    if (!rankKeyboard) return;
+    rankKeyboard = false;
+    (_a = wx.hideKeyboard) == null ? void 0 : _a.call(wx);
+  }
+  function commitRankName(value) {
+    const name = value.trim().slice(0, 12);
+    if (!name) return;
+    rankName = name;
+    rankDraft = name;
+    hideRankKeyboard();
+    rankEntries = publishScore(name, standing().round, standing().points).entries;
+    play("click");
+  }
+  function closeRank() {
+    hideRankKeyboard();
+    view = "home";
+    play("click");
+  }
+  function drawRank() {
+    const copy = text();
+    const box = sheet(480);
+    panel(box.x, box.y, box.w, box.h);
+    ctx.fillStyle = "#3a2a1a";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.font = `32px ${FONT}`;
+    ctx.fillText(copy.leaderboard.title, box.x + box.w / 2, box.y + 40, box.w - 32);
+    if (!rankName) drawRankName(box);
+    else drawRankList(box);
+    const bw = Math.min(240, box.w - 48);
+    button(box.x + (box.w - bw) / 2, box.y + box.h - 72, bw, 48, copy.common.close, closeRank, "#4c4635");
+  }
+  function drawRankName(box) {
+    const copy = text();
+    ctx.fillStyle = "#3a2a1a";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.font = `20px ${FONT}`;
+    ctx.fillText(copy.leaderboard.prompt, box.x + box.w / 2, box.y + box.h * 0.28, box.w - 48);
+    const field = { x: box.x + 32, y: box.y + box.h * 0.36, w: box.w - 64, h: 52 };
+    ctx.fillStyle = "#fffaf3";
+    roundRect(ctx, field.x, field.y, field.w, field.h, 12);
+    ctx.fill();
+    ctx.strokeStyle = "#8a5a2c";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.fillStyle = rankDraft ? "#3a2a1a" : "#b3ad9b";
+    ctx.font = `22px ${FONT}`;
+    ctx.fillText(rankDraft || copy.leaderboard.prompt, field.x + field.w / 2, field.y + field.h / 2, field.w - 24);
+    hits.push({ ...field, onTap: showRankKeyboard });
+    const bw = Math.min(240, box.w - 48);
+    button(box.x + (box.w - bw) / 2, field.y + 76, bw, 48, copy.leaderboard.confirm, () => {
+      commitRankName(rankDraft);
+    }, "#3b9a36");
+  }
+  function drawRankList(box) {
+    const copy = text();
+    if (!rankEntries.length) {
+      ctx.fillStyle = "#3a2a1a";
+      ctx.textAlign = "center";
+      ctx.font = `20px ${FONT}`;
+      ctx.fillText(copy.leaderboard.empty, box.x + box.w / 2, box.y + box.h * 0.45, box.w - 48);
+      return;
+    }
+    const rowH = 48;
+    const top = box.y + 72;
+    const bottom = box.y + box.h - 88;
+    rankEntries.forEach((entry, index) => {
+      const y2 = top + index * (rowH + 8);
+      if (y2 + rowH > bottom) return;
+      const mine = entry.name === rankName;
+      ctx.fillStyle = mine ? "rgba(59,154,54,0.18)" : "rgba(255,250,243,0.72)";
+      roundRect(ctx, box.x + 20, y2, box.w - 40, rowH, 10);
+      ctx.fill();
+      ctx.fillStyle = "#3a2a1a";
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      ctx.font = `18px ${FONT}`;
+      ctx.fillText(`${index + 1}`, box.x + 32, y2 + rowH / 2);
+      ctx.fillText(entry.name, box.x + 64, y2 + rowH / 2, box.w * 0.34);
+      ctx.textAlign = "right";
+      const progress2 = entry.round > 0 ? roundTitle(entry.round) : copy.leaderboard.unranked;
+      ctx.font = `14px ${FONT}`;
+      ctx.fillText(progress2, box.x + box.w - 32, y2 + 16, box.w * 0.42);
+      ctx.font = `16px ${FONT}`;
+      ctx.fillText(fill(copy.leaderboard.points, { points: entry.points }), box.x + box.w - 32, y2 + 34, box.w * 0.42);
     });
   }
   function menuButton(label, icon, x2, y2, w2, h2, fillColor, onTap) {
@@ -10229,6 +10534,7 @@ if (g) {
       run.totalPoints += total;
       run.stage = nextStage();
     });
+    if (rankName) rankEntries = publishScore(rankName, standing().round, standing().points).entries;
     play("click");
   }
   function retryRound() {

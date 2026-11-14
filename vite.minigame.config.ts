@@ -53,8 +53,7 @@ function copyPacked(from: string, to: string) {
       continue
     }
     const ext = extname(name).toLowerCase()
-    if (ext === ".webp" || !PACKED_EXT.has(ext)) continue
-    if (ext === ".mp3" && UNUSED_AUDIO.has(name)) continue
+    if (ext === ".webp" || ext === ".mp3" || !PACKED_EXT.has(ext)) continue
     cpSync(source, target)
   }
 }
@@ -73,6 +72,22 @@ function pruneImages(root: string, dir: string, keep: Set<string>) {
   }
 }
 
+function copyAudio() {
+  const destination = join(outDir, "package-audio")
+  rmSync(destination, { recursive: true, force: true })
+  mkdirSync(destination, { recursive: true })
+  for (const folder of ["sounds", "music"]) {
+    const source = join(assetRoot, folder)
+    const target = join(destination, folder)
+    mkdirSync(target, { recursive: true })
+    for (const name of readdirSync(source)) {
+      if (extname(name).toLowerCase() !== ".mp3" || UNUSED_AUDIO.has(name)) continue
+      cpSync(join(source, name), join(target, name))
+    }
+  }
+  writeFileSync(join(destination, "game.js"), "module.exports = { ready: true }\n")
+}
+
 function copyAssets(): Plugin {
   return {
     name: "copy-minigame-assets",
@@ -80,9 +95,9 @@ function copyAssets(): Plugin {
       const destination = join(outDir, "package-assets")
       mkdirSync(destination, { recursive: true })
       copyPacked(assetRoot, destination)
-      for (const name of UNUSED_AUDIO) {
-        rmSync(join(destination, "sounds", name), { force: true })
-      }
+      rmSync(join(destination, "sounds"), { recursive: true, force: true })
+      rmSync(join(destination, "music"), { recursive: true, force: true })
+      copyAudio()
       for (const stale of ["assets.ts", "BraveGates.otf"]) {
         rmSync(join(destination, stale), { force: true })
       }
