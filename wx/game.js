@@ -3638,7 +3638,7 @@ if (g) {
     const level = curveLevel(id);
     const timerPoints = (level * timer.lin + timer.exp ** level) / 20 * var1;
     const pointObjective = Math.round(
-      (point.initial + level * point.lin + level ** point.exp) * var2 * 1.5
+      (point.initial + level * point.lin + level ** point.exp) * var2 * 1.1
     );
     const round = {
       id,

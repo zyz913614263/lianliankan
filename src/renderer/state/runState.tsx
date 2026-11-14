@@ -283,7 +283,7 @@ function generateRound(id: number, run: RunState): Round {
   const level = curveLevel(id)
   const timerPoints = ((level * timer.lin + timer.exp ** level) / 20) * var1 // Grows level + 1.3^level
   const pointObjective = Math.round(
-    (point.initial + level * point.lin + level ** point.exp) * var2 * 1.5,
+    (point.initial + level * point.lin + level ** point.exp) * var2 * 1.1,
   ) // Grows 30*level + level^2.8
 
   const round: Round = {
