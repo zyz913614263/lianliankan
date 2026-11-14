@@ -158,18 +158,29 @@ export function useLevels() {
   return context
 }
 
+const MEDIUM_SAVE_KEY = "run-mode-medium-v1"
+
 export function createRunState() {
-  return createPersistantMutable<RunState>({
+  const run = createPersistantMutable<RunState>({
     namespace: RUN_STATE_NAMESPACE,
     init: () => initialRunState(TUTORIAL_SEED),
   })
+  try {
+    if (!localStorage.getItem(MEDIUM_SAVE_KEY)) {
+      run.difficulty = "medium"
+      localStorage.setItem(MEDIUM_SAVE_KEY, "1")
+    }
+  } catch {
+    run.difficulty = "medium"
+  }
+  return run
 }
 
 export function initialRunState(id: string): RunState {
   let difficulty: Difficulty
 
   if (id === TUTORIAL_SEED) {
-    difficulty = "easy"
+    difficulty = "medium"
   } else {
     const letter = id[0]!
     difficulty =
@@ -198,31 +209,46 @@ export function initialRunState(id: string): RunState {
   }
 }
 
-export const ROUNDS_PER_TIER = 10
 export const TIER_COUNT = 24
+const ROUNDS_PER_TIER = 5
 const CAMPAIGN_ROUNDS = ROUNDS_PER_TIER * TIER_COUNT
+
+export function roundsInTier(_difficulty: number) {
+  return ROUNDS_PER_TIER
+}
 
 export function roundProgress(round: number) {
   if (round > CAMPAIGN_ROUNDS) {
     return { endless: true as const, difficulty: TIER_COUNT, stage: round - CAMPAIGN_ROUNDS }
   }
-  return {
-    endless: false as const,
-    difficulty: Math.floor((round - 1) / ROUNDS_PER_TIER) + 1,
-    stage: ((round - 1) % ROUNDS_PER_TIER) + 1,
+  let remaining = Math.max(1, round)
+  for (let difficulty = 1; difficulty <= TIER_COUNT; difficulty++) {
+    const size = roundsInTier(difficulty)
+    if (remaining <= size) {
+      return { endless: false as const, difficulty, stage: remaining }
+    }
+    remaining -= size
   }
+  return { endless: true as const, difficulty: TIER_COUNT, stage: round - CAMPAIGN_ROUNDS }
 }
 
 export function unlockedLevel(round: number) {
-  return Math.min(TIER_COUNT, Math.floor(round / ROUNDS_PER_TIER))
+  let done = 0
+  let cursor = 0
+  for (let difficulty = 1; difficulty <= TIER_COUNT; difficulty++) {
+    cursor += roundsInTier(difficulty)
+    if (round < cursor) break
+    done = difficulty
+  }
+  return Math.min(TIER_COUNT, done)
 }
 
 function curveLevel(round: number) {
   const peak = TIER_COUNT - 1 + (ROUNDS_PER_TIER - 1) / ROUNDS_PER_TIER
   if (round > CAMPAIGN_ROUNDS) return peak
-  const tier = Math.floor((round - 1) / ROUNDS_PER_TIER)
-  const stage = (round - 1) % ROUNDS_PER_TIER
-  return tier + stage / ROUNDS_PER_TIER
+  const progress = roundProgress(round)
+  const size = roundsInTier(progress.difficulty)
+  return progress.difficulty - 1 + (progress.stage - 1) / size
 }
 
 const DIFFICULTY = {
@@ -255,7 +281,7 @@ function generateRound(id: number, run: RunState): Round {
   const level = curveLevel(id)
   const timerPoints = ((level * timer.lin + timer.exp ** level) / 20) * var1 // Grows level + 1.3^level
   const pointObjective = Math.round(
-    (point.initial + level * point.lin + level ** point.exp) * var2,
+    (point.initial + level * point.lin + level ** point.exp) * var2 * 1.5,
   ) // Grows 30*level + level^2.8
 
   const round: Round = {
@@ -280,9 +306,10 @@ export function calculateIncome(run: RunState) {
 }
 
 export function levelForReward(runId: string, round: number) {
-  if (round > CAMPAIGN_ROUNDS || round % ROUNDS_PER_TIER !== 0) return undefined
-  const tier = round / ROUNDS_PER_TIER
-  return getLevels(runId).find((level) => level.level === tier)
+  if (round > CAMPAIGN_ROUNDS) return undefined
+  const progress = roundProgress(round)
+  if (progress.endless || progress.stage !== roundsInTier(progress.difficulty)) return undefined
+  return getLevels(runId).find((level) => level.level === progress.difficulty)
 }
 
 export function stageAfterWin(run: RunState): RoundStage {
@@ -338,27 +365,27 @@ function getLevels(runId: string): Levels {
     [0, [bams, cracks, dots]],
     [winds.length, [winds]],
     [1, [nonBlackDragons]],
-    [0, [extra1!]],
     [1, [first1!]],
     [1, [first2!]],
-    [0, []],
     [1, [first3!]],
     [1, [first4!]],
     [1, [[redShadow!]]],
-    [0, [extra2!]],
     [1, [second1!]],
     [1, [second2!]],
     [1, [second3!]],
-    [0, []],
     [1, [second4!]],
     [1, [[blueShadow!]]],
     [1, [third1!]],
-    [0, [extra3!]],
     [1, [third2!]],
     [1, [third3!]],
     [1, [third4!]],
-    [0, []],
     [1, [[greenShadow!]]],
+    [0, [extra1!]],
+    [0, [extra2!]],
+    [0, [extra3!]],
+    [0, []],
+    [0, []],
+    [0, []],
   ])
 }
 
@@ -372,9 +399,15 @@ export function generateItems(run: RunState, levels: Levels) {
   const rng = new Rand(`items-${runId}-${round}`)
   const itemIds = new Set(run.items.map((i) => i.id))
   const unlocked = unlockedLevel(round)
+  const obtained = new Set(run.items.map((item) => item.cardId))
   const initialPool = levels
     .filter((l) => l.level <= unlocked)
-    .flatMap((l) => l.tileItems)
+    .flatMap((l) => {
+      const opened = l.tileItems.some(
+        (item) => isSuit(item.cardId) || obtained.has(item.cardId),
+      )
+      return opened ? l.tileItems : []
+    })
   if (!initialPool.length) return []
 
   const reroll = run.freeze?.reroll || run.reroll

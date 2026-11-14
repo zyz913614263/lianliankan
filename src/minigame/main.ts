@@ -6,6 +6,7 @@ import {
   type Tile,
   type TileDb,
   getActiveShadows,
+  setShadowMemo,
   initTileDb,
   getCard,
   getMaterial,
@@ -450,7 +451,9 @@ function resize() {
   const info = wx.getSystemInfoSync()
   viewW = info.windowWidth
   viewH = info.windowHeight
-  dpr = info.pixelRatio || 1
+  dpr = Math.min(2, info.pixelRatio || 1)
+  coverKey = ""
+  tileBlocks.clear()
   devtools = info.platform === "devtools"
   const area = info.safeArea
   if (area) {
@@ -635,6 +638,10 @@ function drawBackgroundButton(x: number, y: number, w: number, h: number) {
   button(x, y, w, h, text().common.background, cycleBoardBackground, "#2c5f8a")
 }
 
+let coverCanvas: WechatMinigame.Canvas | null = null
+let coverKey = ""
+let coverFailed = false
+
 function drawCover(file: string) {
   const image = images.get(file)
   if (!image?.width) {
@@ -642,11 +649,43 @@ function drawCover(file: string) {
     ctx.fillRect(0, 0, viewW, viewH)
     return
   }
+  const shade = backgroundShade()
+  const key = [file, image.width, viewW, viewH, shade, dpr].join("|")
+  if (coverKey !== key && !coverFailed) {
+    if (!coverCanvas || coverCanvas === canvas) {
+      const next = wx.createCanvas()
+      if (next === canvas) coverFailed = true
+      else coverCanvas = next
+    }
+    if (coverCanvas && coverCanvas !== canvas) {
+      coverCanvas.width = Math.max(1, Math.floor(viewW * dpr))
+      coverCanvas.height = Math.max(1, Math.floor(viewH * dpr))
+      const saved = ctx
+      try {
+        ctx = coverCanvas.getContext("2d")
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+        paintCover(image, shade)
+        coverKey = key
+      } finally {
+        ctx = saved
+      }
+    }
+  }
+  if (coverCanvas && coverKey === key) {
+    ctx.save()
+    ctx.setTransform(1, 0, 0, 1, 0, 0)
+    ctx.drawImage(coverCanvas as unknown as CanvasImageSource, 0, 0)
+    ctx.restore()
+    return
+  }
+  paintCover(image, shade)
+}
+
+function paintCover(image: WechatMinigame.Image, shade: number) {
   const scale = Math.max(viewW / image.width, viewH / image.height)
   const w = image.width * scale
   const h = image.height * scale
   paintImage(image, (viewW - w) / 2, (viewH - h) / 2, w, h)
-  const shade = backgroundShade()
   if (shade <= 0) return
   ctx.fillStyle = `rgba(12,8,6,${shade})`
   ctx.fillRect(0, 0, viewW, viewH)
@@ -1287,7 +1326,7 @@ function drawIntro() {
   )
   const bw = Math.min(240, box.w - 48)
   button(box.x + (box.w - bw) / 2, box.y + box.h - 88, bw, 56, copy.intro.start, () => {
-    run.difficulty = "easy"
+    run.difficulty = "medium"
     run.stage = "game"
     play("click")
   }, "#2c80ef")
@@ -1402,6 +1441,7 @@ function drawCornerHud(top: Box, bottom: Box) {
   const badgeX = top.x + top.w - badgeW
   const backgroundX = top.x + closeW + gap + restartW + gap
   drawBackgroundButton(backgroundX, y, Math.min(64, badgeX - gap - backgroundX), btnH)
+  if (!game.endCondition) button(top.x, y + btnH + 8, 64, btnH, copy.common.quickClear, quickClear, "#5c4d8a")
   const badgeY = top.y + Math.max(0, (top.h - 48) / 2) + 20
   drawRoundBadge(badgeX, badgeY, badgeW, round)
 
@@ -1427,6 +1467,10 @@ function drawSideStats(box: Box) {
   button(box.x, box.y + btnH + gap, box.w / 2 - gap / 2, btnH, copy.settings.restart, retryRound, "#9c3b32")
   drawBackgroundButton(box.x + box.w / 2 + gap / 2, box.y + btnH + gap, box.w / 2 - gap / 2, btnH)
   let y = box.y + btnH * 2 + gap + 10
+  if (!game.endCondition) {
+    button(box.x, y, box.w, btnH, copy.common.quickClear, quickClear, "#5c4d8a")
+    y += btnH + gap
+  }
   const badgeW = Math.min(box.w, 140)
   const badgeY = y
   drawRoundBadge(box.x, badgeY, badgeW, round)
@@ -1554,15 +1598,15 @@ function drawPill(
   ctx.save()
   roundRect(ctx, x, y, w, h, 8)
   ctx.clip()
-  if (bar && bar > 0) {
-    ctx.fillStyle = "#000"
-    ctx.fillRect(x, y, w * Math.min(1, bar), h)
-  }
   const gradient = ctx.createLinearGradient(x, y, x, y + h)
   gradient.addColorStop(0, hueAlpha(shade("50"), 0.8))
   gradient.addColorStop(1, hueAlpha(shade("40"), 0.9))
   ctx.fillStyle = gradient
   ctx.fillRect(x, y, w, h)
+  if (bar && bar > 0) {
+    ctx.fillStyle = "#f3a04e"
+    ctx.fillRect(x, y, w * Math.min(1, bar), h)
+  }
   ctx.restore()
   ctx.strokeStyle = shade("30")
   ctx.lineWidth = 1
@@ -1655,14 +1699,16 @@ function boardMetrics(): BoardMetrics {
   const horizontal = pack(Math.max(1, area.w - SIDE_CHROME), area.h)
   const axis: BoardMetrics["axis"] = vertical.tileW >= horizontal.tileW ? "vertical" : "horizontal"
   const packed = axis === "vertical" ? vertical : horizontal
-  const tileW = packed.tileW
+  const tileW = packed.tileW * 1.15
+  const spanW = unitsW * tileW
+  const spanH = unitsH * tileW
   const tileH = tileW * TILE_RATIO
   const side = tileH / 10
   const pad = depth * side
   if (axis === "vertical") {
     const middleH = area.h - TOP_CHROME - BOTTOM_CHROME
-    const visualLeft = area.x + Math.max(0, (area.w - packed.spanW) / 2)
-    const visualTop = area.y + TOP_CHROME + Math.max(0, (middleH - packed.spanH) / 2)
+    const visualLeft = area.x + (area.w - spanW) / 2
+    const visualTop = area.y + TOP_CHROME + (middleH - spanH) / 2
     boardCache = {
       tileW,
       tileH,
@@ -1675,12 +1721,14 @@ function boardMetrics(): BoardMetrics {
     }
     return boardCache
   }
-  const visualTop = area.y + Math.max(0, (area.h - packed.spanH) / 2)
+  const boardW = Math.max(1, area.w - SIDE_CHROME)
+  const visualLeft = area.x + (boardW - spanW) / 2
+  const visualTop = area.y + (area.h - spanH) / 2
   boardCache = {
     tileW,
     tileH,
     side,
-    originX: area.x + pad,
+    originX: visualLeft + pad,
     originY: visualTop + pad,
     axis,
     sideBar: { x: area.x + area.w - SIDE_CHROME, y: area.y, w: SIDE_CHROME, h: area.h },
@@ -1930,8 +1978,7 @@ function drawPop(tile: Tile, box: Placed, board: { tileDb: TileDb; game: Game } 
     const frames = 64
     const frame = Math.min(frames - 1, Math.floor((age / (FLOATING_NUMBER_DURATION / 2)) * frames))
     ctx.save()
-    ctx.globalCompositeOperation = "screen"
-    ctx.globalAlpha = age < 200 ? 0.35 + age / 200 * 0.65 : 1
+    ctx.globalAlpha = age < 200 ? 0.28 + (age / 200) * 0.45 : 0.72
     paintFrame("sprites/smoke.webp", frame, frames, box.x - box.w / 2, box.y, box.w * 2)
     ctx.restore()
   }
@@ -2038,6 +2085,15 @@ function withAlpha(hex: string, alpha: number) {
 
 function drawBoard() {
   pruneEffects()
+  setShadowMemo(true)
+  try {
+    drawBoardTiles()
+  } finally {
+    setShadowMemo(false)
+  }
+}
+
+function drawBoardTiles() {
   const metrics = boardMetrics()
   const shadows = getActiveShadows(tiles)
   const alive = tiles
@@ -2119,6 +2175,47 @@ function traceBottomSide(x: number, y: number, w: number, h: number, radius: num
   ctx.closePath()
 }
 
+const tileBlocks = new Map<
+  string,
+  { canvas: WechatMinigame.Canvas; depth: number; radius: number }
+>()
+let tileBlockFailed = false
+
+function paintTileBlock(
+  w: number,
+  h: number,
+  material: ReturnType<typeof getMaterial>,
+) {
+  const dw = Math.max(1, Math.round(w))
+  const dh = Math.max(1, Math.round(h))
+  const depth = dh / 10
+  const radius = Math.max(2, Math.min(dw / 10, dh / 2))
+  const key = `${material}:${dw}x${dh}@${dpr}`
+  const cached = tileBlocks.get(key)
+  if (cached) return cached
+  if (tileBlockFailed) return null
+  if (tileBlocks.size > 24) tileBlocks.clear()
+  const pad = 2
+  const sheet = wx.createCanvas()
+  if (sheet === canvas) {
+    tileBlockFailed = true
+    return null
+  }
+  sheet.width = Math.max(1, Math.ceil((dw + depth + pad) * dpr))
+  sheet.height = Math.max(1, Math.ceil((dh + depth + pad) * dpr))
+  const saved = ctx
+  try {
+    ctx = sheet.getContext("2d")
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+    drawTileBlock(0, 0, dw, dh, material, 1)
+  } finally {
+    ctx = saved
+  }
+  const block = { canvas: sheet, depth, radius }
+  tileBlocks.set(key, block)
+  return block
+}
+
 function drawTileBlock(
   x: number,
   y: number,
@@ -2178,7 +2275,23 @@ function drawTile(
 ) {
   const fade = options.fade ?? 1
   const locked = !options.free && !tile.selected && !tile.deleted
-  const { radius } = drawTileBlock(box.x, box.y, box.w, box.h, options.material, fade)
+  const block = paintTileBlock(box.w, box.h, options.material)
+  let radius: number
+  if (!block) {
+    radius = drawTileBlock(box.x, box.y, box.w, box.h, options.material, fade).radius
+  } else {
+    radius = block.radius
+    ctx.save()
+    ctx.globalAlpha *= fade
+    ctx.drawImage(
+      block.canvas as unknown as CanvasImageSource,
+      box.x,
+      box.y,
+      Math.round(box.w) + block.depth + 2,
+      Math.round(box.h) + block.depth + 2,
+    )
+    ctx.restore()
+  }
   const image = images.get(faceFile(tile, options.free, options.tileDb))
   if (image?.width && !options.shadowed) {
     const padX = Math.max(1, box.w * 0.05)
@@ -2511,6 +2624,19 @@ function goNext() {
   })
   if (rankName) rankEntries = publishScore(rankName, standing().round, standing().points).entries
   play("click")
+}
+
+function quickClear() {
+  if (run.stage !== "game" || game.endCondition) return
+  const round = getRoundFor(run)
+  const penalty = getPenalty(game.time, round)
+  batch(() => {
+    const needed = round.pointObjective + penalty
+    if (game.points < needed) game.points = needed
+    game.pause = true
+    game.endCondition = "empty-board"
+  })
+  play("won")
 }
 
 function retryRound() {

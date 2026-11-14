@@ -137,6 +137,7 @@ if (g) {
       buy: "buy",
       shop: "shop",
       close: "close",
+      quickClear: "skip",
       background: "scene",
       paused: "paused",
       help: "Help",
@@ -145,7 +146,7 @@ if (g) {
       addCoins: "Add coins"
     },
     intro: {
-      goal: "Clear 24 difficulties, 10 rounds each. After that, the rounds never end.",
+      goal: "Clear 24 difficulties, 5 rounds each. After that, the rounds never end.",
       difficulty: "Each level gets a little tougher, with bigger point goals and faster time.",
       upgrade: "Unlock fresh tiles and fun upgrades along the way.",
       start: "start first round"
@@ -417,6 +418,7 @@ if (g) {
       buy: "购买",
       shop: "商店",
       close: "关闭",
+      quickClear: "通关",
       background: "背景",
       paused: "已暂停",
       help: "帮助",
@@ -425,7 +427,7 @@ if (g) {
       addCoins: "增加金币"
     },
     intro: {
-      goal: "打通 24 个难度，每个难度 10 关。全部通关后进入无限关。",
+      goal: "打通 24 个难度，每个难度 5 关。全部通关后进入无限关。",
       difficulty: "每一关都会更难一些：目标分更高，时间也更紧。",
       upgrade: "沿途解锁新牌，还有不少有趣的强化。",
       start: "开始第一关"
@@ -6951,7 +6953,18 @@ if (g) {
     const isAdjacent = xDistance === 2 && yDistance < 1 || xDistance < 1 && yDistance === 2;
     return isAdjacent ? 3 : 1;
   }
+  let shadowMemoArmed = false;
+  let shadowMemoDb = null;
+  let shadowMemo = null;
+  function setShadowMemo(armed) {
+    shadowMemoArmed = armed;
+    if (!armed) {
+      shadowMemoDb = null;
+      shadowMemo = null;
+    }
+  }
   function getActiveShadows(tileDb) {
+    if (shadowMemoArmed && shadowMemoDb === tileDb && shadowMemo) return shadowMemo;
     const cards = tileDb.filterBy({ deleted: false }).flatMap((tile) => {
       const shadowCard = isShadow(tile.cardId);
       return shadowCard && isFree(tileDb, tile) ? shadowCard : [];
@@ -6965,6 +6978,10 @@ if (g) {
     for (const [suit, color2] of suits) {
       if (!cards.some((card) => card.rank === color2)) continue;
       result.add(suit);
+    }
+    if (shadowMemoArmed) {
+      shadowMemoDb = tileDb;
+      shadowMemo = result;
     }
     return result;
   }
@@ -7845,17 +7862,27 @@ if (g) {
     b: ["topaz", "sapphire"],
     k: ["quartz", "obsidian"]
   };
+  const MEDIUM_SAVE_KEY = "run-mode-medium-v1";
   function createRunState() {
-    return createPersistantMutable({
+    const run2 = createPersistantMutable({
       namespace: RUN_STATE_NAMESPACE,
       init: () => initialRunState(TUTORIAL_SEED)
     });
+    try {
+      if (!localStorage.getItem(MEDIUM_SAVE_KEY)) {
+        run2.difficulty = "medium";
+        localStorage.setItem(MEDIUM_SAVE_KEY, "1");
+      }
+    } catch (e2) {
+      run2.difficulty = "medium";
+    }
+    return run2;
   }
   function initialRunState(id) {
     var _a;
     let difficulty;
     if (id === TUTORIAL_SEED) {
-      difficulty = "easy";
+      difficulty = "medium";
     } else {
       const letter = id[0];
       difficulty = (_a = {
@@ -7879,28 +7906,42 @@ if (g) {
       tutorialStep: id === TUTORIAL_SEED ? 1 : null
     };
   }
-  const ROUNDS_PER_TIER = 10;
   const TIER_COUNT = 24;
+  const ROUNDS_PER_TIER = 5;
   const CAMPAIGN_ROUNDS = ROUNDS_PER_TIER * TIER_COUNT;
+  function roundsInTier(_difficulty) {
+    return ROUNDS_PER_TIER;
+  }
   function roundProgress(round) {
     if (round > CAMPAIGN_ROUNDS) {
       return { endless: true, difficulty: TIER_COUNT, stage: round - CAMPAIGN_ROUNDS };
     }
-    return {
-      endless: false,
-      difficulty: Math.floor((round - 1) / ROUNDS_PER_TIER) + 1,
-      stage: (round - 1) % ROUNDS_PER_TIER + 1
-    };
+    let remaining = Math.max(1, round);
+    for (let difficulty = 1; difficulty <= TIER_COUNT; difficulty++) {
+      const size = roundsInTier();
+      if (remaining <= size) {
+        return { endless: false, difficulty, stage: remaining };
+      }
+      remaining -= size;
+    }
+    return { endless: true, difficulty: TIER_COUNT, stage: round - CAMPAIGN_ROUNDS };
   }
   function unlockedLevel(round) {
-    return Math.min(TIER_COUNT, Math.floor(round / ROUNDS_PER_TIER));
+    let done = 0;
+    let cursor = 0;
+    for (let difficulty = 1; difficulty <= TIER_COUNT; difficulty++) {
+      cursor += roundsInTier();
+      if (round < cursor) break;
+      done = difficulty;
+    }
+    return Math.min(TIER_COUNT, done);
   }
   function curveLevel(round) {
     const peak = TIER_COUNT - 1 + (ROUNDS_PER_TIER - 1) / ROUNDS_PER_TIER;
     if (round > CAMPAIGN_ROUNDS) return peak;
-    const tier = Math.floor((round - 1) / ROUNDS_PER_TIER);
-    const stage = (round - 1) % ROUNDS_PER_TIER;
-    return tier + stage / ROUNDS_PER_TIER;
+    const progress2 = roundProgress(round);
+    const size = roundsInTier(progress2.difficulty);
+    return progress2.difficulty - 1 + (progress2.stage - 1) / size;
   }
   const DIFFICULTY = {
     easy: {
@@ -7929,7 +7970,7 @@ if (g) {
     const level = curveLevel(id);
     const timerPoints = (level * timer.lin + timer.exp ** level) / 20 * var1;
     const pointObjective = Math.round(
-      (point.initial + level * point.lin + level ** point.exp) * var2
+      (point.initial + level * point.lin + level ** point.exp) * var2 * 1.5
     );
     const round = {
       id,
@@ -7948,9 +7989,10 @@ if (g) {
     return Math.round(4 * Math.sqrt(curveLevel(run2.round) + 1));
   }
   function levelForReward(runId, round) {
-    if (round > CAMPAIGN_ROUNDS || round % ROUNDS_PER_TIER !== 0) return void 0;
-    const tier = round / ROUNDS_PER_TIER;
-    return getLevels(runId).find((level) => level.level === tier);
+    if (round > CAMPAIGN_ROUNDS) return void 0;
+    const progress2 = roundProgress(round);
+    if (progress2.endless || progress2.stage !== roundsInTier(progress2.difficulty)) return void 0;
+    return getLevels(runId).find((level) => level.level === progress2.difficulty);
   }
   function stageAfterWin(run2) {
     const level = levelForReward(run2.runId, run2.round);
@@ -8000,27 +8042,27 @@ if (g) {
       [0, [bams, cracks, dots]],
       [winds.length, [winds]],
       [1, [nonBlackDragons]],
-      [0, [extra1]],
       [1, [first1]],
       [1, [first2]],
-      [0, []],
       [1, [first3]],
       [1, [first4]],
       [1, [[redShadow]]],
-      [0, [extra2]],
       [1, [second1]],
       [1, [second2]],
       [1, [second3]],
-      [0, []],
       [1, [second4]],
       [1, [[blueShadow]]],
       [1, [third1]],
-      [0, [extra3]],
       [1, [third2]],
       [1, [third3]],
       [1, [third4]],
+      [1, [[greenShadow]]],
+      [0, [extra1]],
+      [0, [extra2]],
+      [0, [extra3]],
       [0, []],
-      [1, [[greenShadow]]]
+      [0, []],
+      [0, []]
     ]);
   }
   function boughtCount(run2, cardId) {
@@ -8033,7 +8075,13 @@ if (g) {
     const rng = new a(`items-${runId}-${round}`);
     const itemIds = new Set(run2.items.map((i2) => i2.id));
     const unlocked = unlockedLevel(round);
-    const initialPool = levels.filter((l2) => l2.level <= unlocked).flatMap((l2) => l2.tileItems);
+    const obtained = new Set(run2.items.map((item) => item.cardId));
+    const initialPool = levels.filter((l2) => l2.level <= unlocked).flatMap((l2) => {
+      const opened = l2.tileItems.some(
+        (item) => isSuit(item.cardId) || obtained.has(item.cardId)
+      );
+      return opened ? l2.tileItems : [];
+    });
     if (!initialPool.length) return [];
     const reroll = ((_b = run2.freeze) == null ? void 0 : _b.reroll) || run2.reroll;
     const start = ITEM_COUNT * reroll % initialPool.length;
@@ -8780,7 +8828,9 @@ if (g) {
     const info = wx.getSystemInfoSync();
     viewW = info.windowWidth;
     viewH = info.windowHeight;
-    dpr = info.pixelRatio || 1;
+    dpr = Math.min(2, info.pixelRatio || 1);
+    coverKey = "";
+    tileBlocks.clear();
     devtools = info.platform === "devtools";
     const area = info.safeArea;
     if (area) {
@@ -8934,6 +8984,9 @@ if (g) {
     if (boardTutorialLines().length || game.endCondition) return;
     button(x2, y2, w2, h2, text().common.background, cycleBoardBackground, "#2c5f8a");
   }
+  let coverCanvas = null;
+  let coverKey = "";
+  let coverFailed = false;
   function drawCover(file) {
     const image = images.get(file);
     if (!(image == null ? void 0 : image.width)) {
@@ -8941,11 +8994,42 @@ if (g) {
       ctx.fillRect(0, 0, viewW, viewH);
       return;
     }
+    const shade = backgroundShade();
+    const key = [file, image.width, viewW, viewH, shade, dpr].join("|");
+    if (coverKey !== key && !coverFailed) {
+      if (!coverCanvas || coverCanvas === canvas) {
+        const next = wx.createCanvas();
+        if (next === canvas) coverFailed = true;
+        else coverCanvas = next;
+      }
+      if (coverCanvas && coverCanvas !== canvas) {
+        coverCanvas.width = Math.max(1, Math.floor(viewW * dpr));
+        coverCanvas.height = Math.max(1, Math.floor(viewH * dpr));
+        const saved = ctx;
+        try {
+          ctx = coverCanvas.getContext("2d");
+          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+          paintCover(image, shade);
+          coverKey = key;
+        } finally {
+          ctx = saved;
+        }
+      }
+    }
+    if (coverCanvas && coverKey === key) {
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.drawImage(coverCanvas, 0, 0);
+      ctx.restore();
+      return;
+    }
+    paintCover(image, shade);
+  }
+  function paintCover(image, shade) {
     const scale = Math.max(viewW / image.width, viewH / image.height);
     const w2 = image.width * scale;
     const h2 = image.height * scale;
     paintImage(image, (viewW - w2) / 2, (viewH - h2) / 2, w2, h2);
-    const shade = backgroundShade();
     if (shade <= 0) return;
     ctx.fillStyle = `rgba(12,8,6,${shade})`;
     ctx.fillRect(0, 0, viewW, viewH);
@@ -9506,7 +9590,7 @@ if (g) {
     );
     const bw = Math.min(240, box.w - 48);
     button(box.x + (box.w - bw) / 2, box.y + box.h - 88, bw, 56, copy.intro.start, () => {
-      run.difficulty = "easy";
+      run.difficulty = "medium";
       run.stage = "game";
       play("click");
     }, "#2c80ef");
@@ -9611,6 +9695,7 @@ if (g) {
     const badgeX = top.x + top.w - badgeW;
     const backgroundX = top.x + closeW + gap + restartW + gap;
     drawBackgroundButton(backgroundX, y2, Math.min(64, badgeX - gap - backgroundX), btnH);
+    if (!game.endCondition) button(top.x, y2 + btnH + 8, 64, btnH, copy.common.quickClear, quickClear, "#5c4d8a");
     const badgeY = top.y + Math.max(0, (top.h - 48) / 2) + 20;
     drawRoundBadge(badgeX, badgeY, badgeW, round);
     const pad = 8;
@@ -9634,6 +9719,10 @@ if (g) {
     button(box.x, box.y + btnH + gap, box.w / 2 - gap / 2, btnH, copy.settings.restart, retryRound, "#9c3b32");
     drawBackgroundButton(box.x + box.w / 2 + gap / 2, box.y + btnH + gap, box.w / 2 - gap / 2, btnH);
     let y2 = box.y + btnH * 2 + gap + 10;
+    if (!game.endCondition) {
+      button(box.x, y2, box.w, btnH, copy.common.quickClear, quickClear, "#5c4d8a");
+      y2 += btnH + gap;
+    }
     const badgeW = Math.min(box.w, 140);
     const badgeY = y2;
     drawRoundBadge(box.x, badgeY, badgeW, round);
@@ -9733,15 +9822,15 @@ if (g) {
     ctx.save();
     roundRect(ctx, x2, y2, w2, h2, 8);
     ctx.clip();
-    if (bar && bar > 0) {
-      ctx.fillStyle = "#000";
-      ctx.fillRect(x2, y2, w2 * Math.min(1, bar), h2);
-    }
     const gradient = ctx.createLinearGradient(x2, y2, x2, y2 + h2);
     gradient.addColorStop(0, alpha(shade("50"), 0.8));
     gradient.addColorStop(1, alpha(shade("40"), 0.9));
     ctx.fillStyle = gradient;
     ctx.fillRect(x2, y2, w2, h2);
+    if (bar && bar > 0) {
+      ctx.fillStyle = "#f3a04e";
+      ctx.fillRect(x2, y2, w2 * Math.min(1, bar), h2);
+    }
     ctx.restore();
     ctx.strokeStyle = shade("30");
     ctx.lineWidth = 1;
@@ -9821,19 +9910,21 @@ if (g) {
     const horizontal = pack(Math.max(1, area.w - SIDE_CHROME), area.h);
     const axis = vertical.tileW >= horizontal.tileW ? "vertical" : "horizontal";
     const packed = axis === "vertical" ? vertical : horizontal;
-    const tileW = packed.tileW;
+    const tileW = packed.tileW * 1.15;
+    const spanW = unitsW * tileW;
+    const spanH = unitsH * tileW;
     const tileH = tileW * TILE_RATIO;
     const side = tileH / 10;
     const pad = depth * side;
     if (axis === "vertical") {
       const middleH = area.h - TOP_CHROME - BOTTOM_CHROME;
-      const visualLeft = area.x + Math.max(0, (area.w - packed.spanW) / 2);
-      const visualTop2 = area.y + TOP_CHROME + Math.max(0, (middleH - packed.spanH) / 2);
+      const visualLeft2 = area.x + (area.w - spanW) / 2;
+      const visualTop2 = area.y + TOP_CHROME + (middleH - spanH) / 2;
       boardCache = {
         tileW,
         tileH,
         side,
-        originX: visualLeft + pad,
+        originX: visualLeft2 + pad,
         originY: visualTop2 + pad,
         axis,
         top: { x: area.x, y: area.y, w: area.w, h: TOP_CHROME },
@@ -9841,12 +9932,14 @@ if (g) {
       };
       return boardCache;
     }
-    const visualTop = area.y + Math.max(0, (area.h - packed.spanH) / 2);
+    const boardW = Math.max(1, area.w - SIDE_CHROME);
+    const visualLeft = area.x + (boardW - spanW) / 2;
+    const visualTop = area.y + (area.h - spanH) / 2;
     boardCache = {
       tileW,
       tileH,
       side,
-      originX: area.x + pad,
+      originX: visualLeft + pad,
       originY: visualTop + pad,
       axis,
       sideBar: { x: area.x + area.w - SIDE_CHROME, y: area.y, w: SIDE_CHROME, h: area.h }
@@ -10060,8 +10153,7 @@ if (g) {
       const frames = 64;
       const frame2 = Math.min(frames - 1, Math.floor(age / (FLOATING_NUMBER_DURATION / 2) * frames));
       ctx.save();
-      ctx.globalCompositeOperation = "screen";
-      ctx.globalAlpha = age < 200 ? 0.35 + age / 200 * 0.65 : 1;
+      ctx.globalAlpha = age < 200 ? 0.28 + age / 200 * 0.45 : 0.72;
       paintFrame("sprites/smoke.webp", frame2, frames, box.x - box.w / 2, box.y, box.w * 2);
       ctx.restore();
     }
@@ -10157,8 +10249,16 @@ if (g) {
     return hex.length === 7 ? `${hex}${value}` : hex;
   }
   function drawBoard() {
-    var _a;
     pruneEffects();
+    setShadowMemo(true);
+    try {
+      drawBoardTiles();
+    } finally {
+      setShadowMemo(false);
+    }
+  }
+  function drawBoardTiles() {
+    var _a;
     const metrics = boardMetrics();
     const shadows2 = getActiveShadows(tiles);
     const alive = tiles.filterBy({ deleted: false }).map((tile) => ({ tile, box: place(tile, metrics), fading: false }));
@@ -10231,6 +10331,38 @@ if (g) {
     ctx.arc(x2 + radius, y2 + h2 - radius, radius, Math.PI / 2, Math.PI);
     ctx.closePath();
   }
+  const tileBlocks = /* @__PURE__ */ new Map();
+  let tileBlockFailed = false;
+  function paintTileBlock(w2, h2, material) {
+    const dw = Math.max(1, Math.round(w2));
+    const dh = Math.max(1, Math.round(h2));
+    const depth = dh / 10;
+    const radius = Math.max(2, Math.min(dw / 10, dh / 2));
+    const key = `${material}:${dw}x${dh}@${dpr}`;
+    const cached = tileBlocks.get(key);
+    if (cached) return cached;
+    if (tileBlockFailed) return null;
+    if (tileBlocks.size > 24) tileBlocks.clear();
+    const pad = 2;
+    const sheet2 = wx.createCanvas();
+    if (sheet2 === canvas) {
+      tileBlockFailed = true;
+      return null;
+    }
+    sheet2.width = Math.max(1, Math.ceil((dw + depth + pad) * dpr));
+    sheet2.height = Math.max(1, Math.ceil((dh + depth + pad) * dpr));
+    const saved = ctx;
+    try {
+      ctx = sheet2.getContext("2d");
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      drawTileBlock(0, 0, dw, dh, material, 1);
+    } finally {
+      ctx = saved;
+    }
+    const block = { canvas: sheet2, depth, radius };
+    tileBlocks.set(key, block);
+    return block;
+  }
   function drawTileBlock(x2, y2, w2, h2, material, fade = 1) {
     const depth = h2 / 10;
     const radius = Math.max(2, Math.min(w2 / 10, h2 / 2));
@@ -10273,7 +10405,23 @@ if (g) {
     var _a;
     const fade = (_a = options.fade) != null ? _a : 1;
     const locked = !options.free && !tile.selected && !tile.deleted;
-    const { radius } = drawTileBlock(box.x, box.y, box.w, box.h, options.material, fade);
+    const block = paintTileBlock(box.w, box.h, options.material);
+    let radius;
+    if (!block) {
+      radius = drawTileBlock(box.x, box.y, box.w, box.h, options.material, fade).radius;
+    } else {
+      radius = block.radius;
+      ctx.save();
+      ctx.globalAlpha *= fade;
+      ctx.drawImage(
+        block.canvas,
+        box.x,
+        box.y,
+        Math.round(box.w) + block.depth + 2,
+        Math.round(box.h) + block.depth + 2
+      );
+      ctx.restore();
+    }
     const image = images.get(faceFile(tile, options.free, options.tileDb));
     if ((image == null ? void 0 : image.width) && !options.shadowed) {
       const padX = Math.max(1, box.w * 0.05);
@@ -10536,6 +10684,18 @@ if (g) {
     });
     if (rankName) rankEntries = publishScore(rankName, standing().round, standing().points).entries;
     play("click");
+  }
+  function quickClear() {
+    if (run.stage !== "game" || game.endCondition) return;
+    const round = getRoundFor(run);
+    const penalty = getPenalty(game.time, round);
+    batch(() => {
+      const needed = round.pointObjective + penalty;
+      if (game.points < needed) game.points = needed;
+      game.pause = true;
+      game.endCondition = "empty-board";
+    });
+    play("won");
   }
   function retryRound() {
     batch(() => {

@@ -28,6 +28,7 @@ export const en = {
     buy: "buy",
     shop: "shop",
     close: "close",
+    quickClear: "skip",
     background: "scene",
     paused: "paused",
     help: "Help",
@@ -36,7 +37,7 @@ export const en = {
     addCoins: "Add coins",
   },
   intro: {
-    goal: "Clear 24 difficulties, 10 rounds each. After that, the rounds never end.",
+    goal: "Clear 24 difficulties, 5 rounds each. After that, the rounds never end.",
     difficulty:
       "Each level gets a little tougher, with bigger point goals and faster time.",
     upgrade: "Unlock fresh tiles and fun upgrades along the way.",

@@ -30,6 +30,7 @@ export const zh = {
     buy: "购买",
     shop: "商店",
     close: "关闭",
+    quickClear: "通关",
     background: "背景",
     paused: "已暂停",
     help: "帮助",
@@ -38,7 +39,7 @@ export const zh = {
     addCoins: "增加金币",
   },
   intro: {
-    goal: "打通 24 个难度，每个难度 10 关。全部通关后进入无限关。",
+    goal: "打通 24 个难度，每个难度 5 关。全部通关后进入无限关。",
     difficulty: "每一关都会更难一些：目标分更高，时间也更紧。",
     upgrade: "沿途解锁新牌，还有不少有趣的强化。",
     start: "开始第一关",

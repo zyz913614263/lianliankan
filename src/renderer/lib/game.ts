@@ -108,7 +108,20 @@ export function getTaijituMultiplier(tiles: readonly [Tile, Tile]) {
   return isAdjacent ? 3 : 1
 }
 
+let shadowMemoArmed = false
+let shadowMemoDb: TileDb | null = null
+let shadowMemo: Set<Suit> | null = null
+
+export function setShadowMemo(armed: boolean) {
+  shadowMemoArmed = armed
+  if (!armed) {
+    shadowMemoDb = null
+    shadowMemo = null
+  }
+}
+
 export function getActiveShadows(tileDb: TileDb) {
+  if (shadowMemoArmed && shadowMemoDb === tileDb && shadowMemo) return shadowMemo
   const cards = tileDb.filterBy({ deleted: false }).flatMap((tile) => {
     const shadowCard = isShadow(tile.cardId)
     return shadowCard && isFree(tileDb, tile) ? shadowCard : []
@@ -125,6 +138,10 @@ export function getActiveShadows(tileDb: TileDb) {
     result.add(suit)
   }
 
+  if (shadowMemoArmed) {
+    shadowMemoDb = tileDb
+    shadowMemo = result
+  }
   return result
 }
 

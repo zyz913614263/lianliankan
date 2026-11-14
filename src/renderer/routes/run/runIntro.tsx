@@ -65,7 +65,7 @@ function TutorialIntro(props: { onSelectMode: (mode: Difficulty) => void }) {
           {t.intro.upgrade()}
         </div>
       </div>
-      <ShopButton hue="dot" onPointerDown={() => props.onSelectMode("easy")}>
+      <ShopButton hue="dot" onPointerDown={() => props.onSelectMode("medium")}>
         {t.intro.start()}
         <ArrowRight />
       </ShopButton>
