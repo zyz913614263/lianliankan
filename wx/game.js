@@ -130,9 +130,12 @@ if (g) {
       buy: "buy",
       shop: "shop",
       close: "close",
+      background: "scene",
       paused: "paused",
       help: "Help",
-      celebrate: "Celebrate!"
+      celebrate: "Celebrate!",
+      skipRound: "Skip round",
+      addCoins: "Add coins"
     },
     intro: {
       goal: "Play through 24 Mahjong Solitaire rounds to reach your goal!",
@@ -148,7 +151,8 @@ if (g) {
       restartRun: "Restart adventure",
       newRun: "New adventure",
       goBack: "Go back home",
-      language: "Language"
+      language: "Language",
+      background: "Scene shade"
     },
     material: {
       quartz: "quartz",
@@ -396,9 +400,12 @@ if (g) {
       buy: "购买",
       shop: "商店",
       close: "关闭",
+      background: "背景",
       paused: "已暂停",
       help: "帮助",
-      celebrate: "庆祝！"
+      celebrate: "庆祝！",
+      skipRound: "快速通关",
+      addCoins: "增加金币"
     },
     intro: {
       goal: "打通 24 关麻将接龙，达成你的目标！",
@@ -414,7 +421,8 @@ if (g) {
       restartRun: "重开冒险",
       newRun: "新的冒险",
       goBack: "返回首页",
-      language: "语言"
+      language: "语言",
+      background: "背景明暗"
     },
     material: {
       quartz: "石英",
@@ -645,7 +653,6 @@ if (g) {
   const SOUND_TRACKS = [
     "click",
     "click2",
-    "clack",
     "ding",
     "coin",
     "coin2",
@@ -654,7 +661,6 @@ if (g) {
     "gong2",
     "wind",
     "shake",
-    "earthquake",
     "great",
     "grunt",
     "screech",
@@ -7617,6 +7623,14 @@ if (g) {
     });
   }
   const DECK_STATE_NAMESPACE = "deck-state-v4";
+  const DECK_CAPACITY$1 = 163;
+  function deckWithinCapacity(deck2) {
+    const maxCards = Math.floor(DECK_CAPACITY$1 / 2);
+    if (deck2.length <= maxCards) return deck2;
+    return [...deck2].sort(
+      (a2, b2) => getMaterialPoints(b2.material) - getMaterialPoints(a2.material)
+    ).slice(0, maxCards);
+  }
   function createDeckState() {
     const db = new Database(deckTileIndexes);
     createPersistentDatabase({
@@ -7642,31 +7656,53 @@ if (g) {
       }
     });
   }
-  function setupTiles({ rng, deck: deck2 }) {
-    const tileDb = initTileDb({});
-    const map = getMap(deck2.length * 2);
-    for (const z2 of map.keys()) {
-      for (const y2 of map[z2].keys()) {
-        for (const x2 of map[z2][y2].keys()) {
+  const MAX_DEAL_ATTEMPTS = 40;
+  function positionsFromMap(map) {
+    const positions = [];
+    for (let z2 = 0; z2 < map.length; z2++) {
+      const level = map[z2];
+      if (!level) continue;
+      for (let y2 = 0; y2 < level.length; y2++) {
+        const row = level[y2];
+        if (!row) continue;
+        for (let x2 = 0; x2 < row.length; x2++) {
           const id = mapGet(map, x2, y2, z2);
           const prev = mapGet(map, x2 - 1, y2, z2);
           const above = mapGet(map, x2, y2 - 1, z2);
           const sameAsPrev = prev ? prev === id : false;
           const sameAsAbove = above ? above === id : false;
           if (id !== null && !sameAsPrev && !sameAsAbove) {
-            tileDb.set(id, {
-              cardId: "bam1",
-              material: "bone",
-              id,
-              x: x2,
-              y: y2,
-              z: z2,
-              deleted: false,
-              selected: false
-            });
+            positions.push({ id, x: x2, y: y2, z: z2 });
           }
         }
       }
+    }
+    return positions;
+  }
+  function mapForPairCount(pairCount) {
+    let limit = pairCount * 2;
+    let map = getMap(limit);
+    let positions = positionsFromMap(map);
+    while (positions.length % 2 === 1 && limit > 0) {
+      limit -= 1;
+      map = getMap(limit);
+      positions = positionsFromMap(map);
+    }
+    return { map, positions };
+  }
+  function deal(rng, map, positions, deck2) {
+    const tileDb = initTileDb({});
+    for (const position of positions) {
+      tileDb.set(position.id, {
+        cardId: "bam1",
+        material: "bone",
+        id: position.id,
+        x: position.x,
+        y: position.y,
+        z: position.z,
+        deleted: false,
+        selected: false
+      });
     }
     const pickOrder = [];
     while (true) {
@@ -7684,13 +7720,11 @@ if (g) {
         pickOrder.push(tile1, tile2);
       }
     }
-    if (tileDb.size > 0) {
-      return setupTiles({ rng, deck: deck2 });
-    }
-    const pairs = [];
-    for (const deckTile of deck2) {
-      pairs.push([deckTile, deckTile]);
-    }
+    if (tileDb.size > 0) return null;
+    const pairs = deck2.map((deckTile) => [
+      deckTile,
+      deckTile
+    ]);
     const shuffledPairs = shuffle(pairs, rng);
     for (let i2 = 0; i2 < pickOrder.length; i2 += 2) {
       const tile1 = pickOrder[pickOrder.length - 1 - i2];
@@ -7722,6 +7756,19 @@ if (g) {
     }
     return tileDb.byId;
   }
+  function setupTiles({ rng, deck: deck2 }) {
+    let cards = deck2;
+    while (cards.length > 0) {
+      const { map, positions } = mapForPairCount(cards.length);
+      const fitting = cards.slice(0, positions.length / 2);
+      for (let attempt = 0; attempt < MAX_DEAL_ATTEMPTS; attempt++) {
+        const dealt = deal(rng, map, positions, fitting);
+        if (dealt) return dealt;
+      }
+      cards = fitting.slice(0, -1);
+    }
+    return {};
+  }
   const TILE_STATE_NAMESPACE = "tile-state-v4";
   function createTileState({
     id,
@@ -7739,7 +7786,7 @@ if (g) {
   }
   function initializeTileState(id, deck2, db) {
     const rng = new a(id);
-    const newTiles = setupTiles({ rng, deck: deck2 });
+    const newTiles = setupTiles({ rng, deck: deckWithinCapacity(deck2) });
     batch(() => {
       db.update({});
       for (const tile of Object.values(newTiles)) {
@@ -8274,7 +8321,7 @@ if (g) {
       points: 276
     }
   };
-  var define_ASSET_PACK_default = { "backgrounds/0.webp": "backgrounds/0.jpg", "backgrounds/1.webp": "backgrounds/1.jpg", "backgrounds/2.webp": "backgrounds/2.jpg", "backgrounds/3.webp": "backgrounds/3.jpg", "backgrounds/4.webp": "backgrounds/4.jpg", "backgrounds/5.webp": "backgrounds/5.jpg", "rotate.webp": "rotate.png", "sprites/muzzle.webp": "sprites/muzzle.png", "sprites/smoke.webp": "sprites/smoke.png", "textures/1.webp": "textures/1.jpg", "textures/2.webp": "textures/2.jpg", "textures/3.webp": "textures/3.jpg", "textures/4.webp": "textures/4.jpg", "textures/5.webp": "textures/5.jpg", "tiles/bam1.webp": "tiles/bam1.png", "tiles/bam2.webp": "tiles/bam2.png", "tiles/bam3.webp": "tiles/bam3.png", "tiles/bam4.webp": "tiles/bam4.png", "tiles/bam5.webp": "tiles/bam5.png", "tiles/bam6.webp": "tiles/bam6.png", "tiles/bam7.webp": "tiles/bam7.png", "tiles/bam8.webp": "tiles/bam8.png", "tiles/bam9.webp": "tiles/bam9.png", "tiles/crack1.webp": "tiles/crack1.png", "tiles/crack2.webp": "tiles/crack2.png", "tiles/crack3.webp": "tiles/crack3.png", "tiles/crack4.webp": "tiles/crack4.png", "tiles/crack5.webp": "tiles/crack5.png", "tiles/crack6.webp": "tiles/crack6.png", "tiles/crack7.webp": "tiles/crack7.png", "tiles/crack8.webp": "tiles/crack8.png", "tiles/crack9.webp": "tiles/crack9.png", "tiles/dargonr.webp": "tiles/dargonr.png", "tiles/dot1.webp": "tiles/dot1.png", "tiles/dot2.webp": "tiles/dot2.png", "tiles/dot3.webp": "tiles/dot3.png", "tiles/dot4.webp": "tiles/dot4.png", "tiles/dot5.webp": "tiles/dot5.png", "tiles/dot6.webp": "tiles/dot6.png", "tiles/dot7.webp": "tiles/dot7.png", "tiles/dot8.webp": "tiles/dot8.png", "tiles/dot9.webp": "tiles/dot9.png", "tiles/dragonb.webp": "tiles/dragonb.png", "tiles/dragong.webp": "tiles/dragong.png", "tiles/dragonk.webp": "tiles/dragonk.png", "tiles/dragonr.webp": "tiles/dragonr.png", "tiles/elementb1.webp": "tiles/elementb1.png", "tiles/elementb2.webp": "tiles/elementb2.png", "tiles/elementg1.webp": "tiles/elementg1.png", "tiles/elementg2.webp": "tiles/elementg2.png", "tiles/elementk1.webp": "tiles/elementk1.png", "tiles/elementk2.webp": "tiles/elementk2.png", "tiles/elementr1.webp": "tiles/elementr1.png", "tiles/elementr2.webp": "tiles/elementr2.png", "tiles/flower1.webp": "tiles/flower1.png", "tiles/flower2.webp": "tiles/flower2.png", "tiles/flower3.webp": "tiles/flower3.png", "tiles/frogb.webp": "tiles/frogb.png", "tiles/frogg.webp": "tiles/frogg.png", "tiles/frogr.webp": "tiles/frogr.png", "tiles/gemb.webp": "tiles/gemb.png", "tiles/gemg.webp": "tiles/gemg.png", "tiles/gemk.webp": "tiles/gemk.png", "tiles/gemr.webp": "tiles/gemr.png", "tiles/joker.webp": "tiles/joker.png", "tiles/lotusb.webp": "tiles/lotusb.png", "tiles/lotusg.webp": "tiles/lotusg.png", "tiles/lotusr.webp": "tiles/lotusr.png", "tiles/mutation1.webp": "tiles/mutation1.png", "tiles/mutation2.webp": "tiles/mutation2.png", "tiles/mutation3.webp": "tiles/mutation3.png", "tiles/mutation4.webp": "tiles/mutation4.png", "tiles/mutation5.webp": "tiles/mutation5.png", "tiles/phoenix.webp": "tiles/phoenix.png", "tiles/rabbitb.webp": "tiles/rabbitb.png", "tiles/rabbitg.webp": "tiles/rabbitg.png", "tiles/rabbitr.webp": "tiles/rabbitr.png", "tiles/shadowb.webp": "tiles/shadowb.png", "tiles/shadowg.webp": "tiles/shadowg.png", "tiles/shadowr.webp": "tiles/shadowr.png", "tiles/sparrowb.webp": "tiles/sparrowb.png", "tiles/sparrowg.webp": "tiles/sparrowg.png", "tiles/sparrowr.webp": "tiles/sparrowr.png", "tiles/taijitub1.webp": "tiles/taijitub1.png", "tiles/taijitub2.webp": "tiles/taijitub2.png", "tiles/taijitug1.webp": "tiles/taijitug1.png", "tiles/taijitug2.webp": "tiles/taijitug2.png", "tiles/taijituk1.webp": "tiles/taijituk1.png", "tiles/taijituk2.webp": "tiles/taijituk2.png", "tiles/taijitur1.webp": "tiles/taijitur1.png", "tiles/taijitur2.webp": "tiles/taijitur2.png", "tiles/winde.webp": "tiles/winde.png", "tiles/windn.webp": "tiles/windn.png", "tiles/winds.webp": "tiles/winds.png", "tiles/windw.webp": "tiles/windw.png" };
+  var define_ASSET_PACK_default = { "backgrounds/0.webp": "backgrounds/0.jpg", "backgrounds/1.webp": "backgrounds/1.jpg", "backgrounds/2.webp": "backgrounds/2.jpg", "backgrounds/3.webp": "backgrounds/3.jpg", "backgrounds/4.webp": "backgrounds/4.jpg", "backgrounds/5.webp": "backgrounds/5.jpg", "sprites/muzzle.webp": "sprites/muzzle.png", "sprites/smoke.webp": "sprites/smoke.png", "textures/2.webp": "textures/2.jpg", "tiles/bam1.webp": "tiles/bam1.png", "tiles/bam2.webp": "tiles/bam2.png", "tiles/bam3.webp": "tiles/bam3.png", "tiles/bam4.webp": "tiles/bam4.png", "tiles/bam5.webp": "tiles/bam5.png", "tiles/bam6.webp": "tiles/bam6.png", "tiles/bam7.webp": "tiles/bam7.png", "tiles/bam8.webp": "tiles/bam8.png", "tiles/bam9.webp": "tiles/bam9.png", "tiles/crack1.webp": "tiles/crack1.png", "tiles/crack2.webp": "tiles/crack2.png", "tiles/crack3.webp": "tiles/crack3.png", "tiles/crack4.webp": "tiles/crack4.png", "tiles/crack5.webp": "tiles/crack5.png", "tiles/crack6.webp": "tiles/crack6.png", "tiles/crack7.webp": "tiles/crack7.png", "tiles/crack8.webp": "tiles/crack8.png", "tiles/crack9.webp": "tiles/crack9.png", "tiles/dot1.webp": "tiles/dot1.png", "tiles/dot2.webp": "tiles/dot2.png", "tiles/dot3.webp": "tiles/dot3.png", "tiles/dot4.webp": "tiles/dot4.png", "tiles/dot5.webp": "tiles/dot5.png", "tiles/dot6.webp": "tiles/dot6.png", "tiles/dot7.webp": "tiles/dot7.png", "tiles/dot8.webp": "tiles/dot8.png", "tiles/dot9.webp": "tiles/dot9.png", "tiles/dragonb.webp": "tiles/dragonb.png", "tiles/dragong.webp": "tiles/dragong.png", "tiles/dragonk.webp": "tiles/dragonk.png", "tiles/dragonr.webp": "tiles/dragonr.png", "tiles/elementb1.webp": "tiles/elementb1.png", "tiles/elementb2.webp": "tiles/elementb2.png", "tiles/elementg1.webp": "tiles/elementg1.png", "tiles/elementg2.webp": "tiles/elementg2.png", "tiles/elementk1.webp": "tiles/elementk1.png", "tiles/elementk2.webp": "tiles/elementk2.png", "tiles/elementr1.webp": "tiles/elementr1.png", "tiles/elementr2.webp": "tiles/elementr2.png", "tiles/flower1.webp": "tiles/flower1.png", "tiles/flower2.webp": "tiles/flower2.png", "tiles/flower3.webp": "tiles/flower3.png", "tiles/frogb.webp": "tiles/frogb.png", "tiles/frogg.webp": "tiles/frogg.png", "tiles/frogr.webp": "tiles/frogr.png", "tiles/gemb.webp": "tiles/gemb.png", "tiles/gemg.webp": "tiles/gemg.png", "tiles/gemk.webp": "tiles/gemk.png", "tiles/gemr.webp": "tiles/gemr.png", "tiles/joker.webp": "tiles/joker.png", "tiles/lotusb.webp": "tiles/lotusb.png", "tiles/lotusg.webp": "tiles/lotusg.png", "tiles/lotusr.webp": "tiles/lotusr.png", "tiles/mutation1.webp": "tiles/mutation1.png", "tiles/mutation2.webp": "tiles/mutation2.png", "tiles/mutation3.webp": "tiles/mutation3.png", "tiles/phoenix.webp": "tiles/phoenix.png", "tiles/rabbitb.webp": "tiles/rabbitb.png", "tiles/rabbitg.webp": "tiles/rabbitg.png", "tiles/rabbitr.webp": "tiles/rabbitr.png", "tiles/shadowb.webp": "tiles/shadowb.png", "tiles/shadowg.webp": "tiles/shadowg.png", "tiles/shadowr.webp": "tiles/shadowr.png", "tiles/sparrowb.webp": "tiles/sparrowb.png", "tiles/sparrowg.webp": "tiles/sparrowg.png", "tiles/sparrowr.webp": "tiles/sparrowr.png", "tiles/taijitub1.webp": "tiles/taijitub1.png", "tiles/taijitub2.webp": "tiles/taijitub2.png", "tiles/taijitug1.webp": "tiles/taijitug1.png", "tiles/taijitug2.webp": "tiles/taijitug2.png", "tiles/taijitur1.webp": "tiles/taijitur1.png", "tiles/taijitur2.webp": "tiles/taijitur2.png", "tiles/winde.webp": "tiles/winde.png", "tiles/windn.webp": "tiles/windn.png", "tiles/winds.webp": "tiles/winds.png", "tiles/windw.webp": "tiles/windw.png" };
   const TILE_RATIO = 13 / 9;
   const DECK_CAPACITY = 163;
   let FONT = '"Microsoft YaHei", "PingFang SC", sans-serif';
@@ -8596,9 +8643,24 @@ if (g) {
       dh
     );
   }
-  function backgroundFile() {
+  const BOARD_BACKGROUNDS = 6;
+  let chosenBackground = null;
+  function backgroundIndex() {
+    if (chosenBackground != null) return chosenBackground;
     const rnd = new a(`${run.runId}-${run.round}`);
-    return `backgrounds/${Math.floor(rnd.next() * 4)}.webp`;
+    return Math.floor(rnd.next() * BOARD_BACKGROUNDS);
+  }
+  function backgroundFile() {
+    return `backgrounds/${backgroundIndex()}.webp`;
+  }
+  function cycleBoardBackground() {
+    chosenBackground = (backgroundIndex() + 1) % BOARD_BACKGROUNDS;
+    play("click");
+  }
+  function drawBackgroundButton(x2, y2, w2, h2) {
+    if (w2 < 44 || h2 < 24) return;
+    if (boardTutorialLines().length || game.endCondition) return;
+    button(x2, y2, w2, h2, text().common.background, cycleBoardBackground, "#2c5f8a");
   }
   function drawCover(file) {
     const image = images.get(file);
@@ -8611,8 +8673,15 @@ if (g) {
     const w2 = image.width * scale;
     const h2 = image.height * scale;
     paintImage(image, (viewW - w2) / 2, (viewH - h2) / 2, w2, h2);
-    ctx.fillStyle = "rgba(255,250,243,0.28)";
+    const shade = backgroundShade();
+    if (shade <= 0) return;
+    ctx.fillStyle = `rgba(12,8,6,${shade})`;
     ctx.fillRect(0, 0, viewW, viewH);
+  }
+  function backgroundShade() {
+    const value = globalState == null ? void 0 : globalState.backgroundShade;
+    if (typeof value !== "number" || Number.isNaN(value)) return 0.42;
+    return Math.min(1, Math.max(0, value));
   }
   function drawHome() {
     const box = sheet(420);
@@ -8946,12 +9015,15 @@ if (g) {
       globalState.soundVolume = value;
       play("click2");
     }, row);
-    volumeRow(copy.settings.musicVolume, box.y + box.h * 0.42, globalState.musicVolume, (value) => {
+    volumeRow(copy.settings.musicVolume, box.y + box.h * 0.38, globalState.musicVolume, (value) => {
       globalState.musicVolume = value;
+    }, row);
+    volumeRow(copy.settings.background, box.y + box.h * 0.52, backgroundShade(), (value) => {
+      globalState.backgroundShade = value;
     }, row);
     const locale = resolveLocale(globalState.locale);
     const localeLabel = locale === "zh" ? "中文" : "English";
-    button(row.x, box.y + box.h * 0.56, row.w, 52, `${copy.settings.language}：${localeLabel}`, () => {
+    button(row.x, box.y + box.h * 0.66, row.w, 52, `${copy.settings.language}：${localeLabel}`, () => {
       var _a;
       const order = ["zh", "en"];
       const next = (_a = order[(order.indexOf(locale) + 1) % order.length]) != null ? _a : "zh";
@@ -9166,6 +9238,8 @@ if (g) {
     button(top.x + closeW + gap, y2, restartW, btnH, copy.settings.restart, retryRound, "#9c3b32");
     const badgeW = Math.min(128, Math.max(84, top.w * 0.34));
     const badgeX = top.x + top.w - badgeW;
+    const backgroundX = top.x + closeW + gap + restartW + gap;
+    drawBackgroundButton(backgroundX, y2, Math.min(64, badgeX - gap - backgroundX), btnH);
     const badgeY = top.y + Math.max(0, (top.h - 48) / 2);
     drawRoundBadge(badgeX, badgeY, badgeW, round);
     const pad = 8;
@@ -9186,7 +9260,8 @@ if (g) {
     const btnH = 34;
     const gap = 8;
     button(box.x, box.y, box.w, btnH, copy.common.close, leaveBoard, "#4c4635");
-    button(box.x, box.y + btnH + gap, box.w / 2, btnH, copy.settings.restart, retryRound, "#9c3b32");
+    button(box.x, box.y + btnH + gap, box.w / 2 - gap / 2, btnH, copy.settings.restart, retryRound, "#9c3b32");
+    drawBackgroundButton(box.x + box.w / 2 + gap / 2, box.y + btnH + gap, box.w / 2 - gap / 2, btnH);
     let y2 = box.y + btnH * 2 + gap + 10;
     const badgeW = Math.min(box.w, 140);
     const badgeY = y2;
@@ -9266,11 +9341,18 @@ if (g) {
     ctx.translate(x2 + w2 / 2, y2 + h2 / 2 - 5 * (1 - pop));
     ctx.scale(1.1 - 0.1 * pop, 1.1 - 0.1 * pop);
     ctx.translate(-w2 / 2, -50 / 2);
-    ctx.fillStyle = getHueColor(hue)("30");
+    const shade = getHueColor(hue);
+    ctx.save();
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = shade("90");
+    roundRect(ctx, 0, 0, w2, labelH, 6);
+    ctx.fill();
+    ctx.restore();
+    ctx.fillStyle = shade("30");
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.font = `14px ${FONT}`;
-    ctx.fillText(label, w2 / 2, labelH / 2, w2);
+    ctx.fillText(label, w2 / 2, labelH / 2, w2 - 8);
     drawPill(0, labelH + 4, w2, pillH, hue, value, started, extra == null ? void 0 : extra.bar);
     ctx.restore();
     return h2;

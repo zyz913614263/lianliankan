@@ -28,6 +28,7 @@ export const zh = {
     buy: "购买",
     shop: "商店",
     close: "关闭",
+    background: "背景",
     paused: "已暂停",
     help: "帮助",
     celebrate: "庆祝！",
@@ -49,6 +50,7 @@ export const zh = {
     newRun: "新的冒险",
     goBack: "返回首页",
     language: "语言",
+    background: "背景明暗",
   },
   material: {
     quartz: "石英",

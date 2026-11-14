@@ -16,10 +16,32 @@ function packImages() {
     [join(root, "scripts/pack-minigame-images.py"), assetRoot, destination],
     { encoding: "utf8" },
   )
-  return JSON.parse(output) as Record<string, string>
+  const mapping = JSON.parse(output) as Record<string, string>
+  const used: Record<string, string> = {}
+  for (const [key, packed] of Object.entries(mapping)) {
+    if (UNUSED_IMAGES.has(key)) continue
+    used[key] = packed
+  }
+  pruneImages(destination, destination, new Set(Object.values(used)))
+  return used
 }
 
 const PACKED_EXT = new Set([".webp", ".mp3", ".png", ".jpg", ".jpeg", ".gif", ".wav", ".ogg", ".aac", ".m4a"])
+
+const UNUSED_IMAGES = new Set([
+  "rotate.webp",
+  "textures/1.webp",
+  "textures/3.webp",
+  "textures/4.webp",
+  "textures/5.webp",
+  "tiles/dargonr.webp",
+  "tiles/mutation4.webp",
+  "tiles/mutation5.webp",
+  "tiles/taijituk1.webp",
+  "tiles/taijituk2.webp",
+])
+
+const UNUSED_AUDIO = new Set(["clack.mp3", "earthquake.mp3"])
 
 function copyPacked(from: string, to: string) {
   mkdirSync(to, { recursive: true })
@@ -32,7 +54,22 @@ function copyPacked(from: string, to: string) {
     }
     const ext = extname(name).toLowerCase()
     if (ext === ".webp" || !PACKED_EXT.has(ext)) continue
+    if (ext === ".mp3" && UNUSED_AUDIO.has(name)) continue
     cpSync(source, target)
+  }
+}
+
+function pruneImages(root: string, dir: string, keep: Set<string>) {
+  for (const name of readdirSync(dir)) {
+    const target = join(dir, name)
+    if (statSync(target).isDirectory()) {
+      pruneImages(root, target, keep)
+      continue
+    }
+    const ext = extname(name).toLowerCase()
+    if (ext !== ".png" && ext !== ".jpg" && ext !== ".jpeg") continue
+    const rel = target.slice(root.length + 1).replaceAll("\\", "/")
+    if (!keep.has(rel)) rmSync(target, { force: true })
   }
 }
 
@@ -43,6 +80,9 @@ function copyAssets(): Plugin {
       const destination = join(outDir, "package-assets")
       mkdirSync(destination, { recursive: true })
       copyPacked(assetRoot, destination)
+      for (const name of UNUSED_AUDIO) {
+        rmSync(join(destination, "sounds", name), { force: true })
+      }
       for (const stale of ["assets.ts", "BraveGates.otf"]) {
         rmSync(join(destination, stale), { force: true })
       }

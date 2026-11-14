@@ -458,9 +458,28 @@ function paintImage(
   )
 }
 
-function backgroundFile() {
+const BOARD_BACKGROUNDS = 6
+let chosenBackground: number | null = null
+
+function backgroundIndex() {
+  if (chosenBackground != null) return chosenBackground
   const rnd = new Rand(`${run.runId}-${run.round}`)
-  return `backgrounds/${Math.floor(rnd.next() * 4)}.webp`
+  return Math.floor(rnd.next() * BOARD_BACKGROUNDS)
+}
+
+function backgroundFile() {
+  return `backgrounds/${backgroundIndex()}.webp`
+}
+
+function cycleBoardBackground() {
+  chosenBackground = (backgroundIndex() + 1) % BOARD_BACKGROUNDS
+  play("click")
+}
+
+function drawBackgroundButton(x: number, y: number, w: number, h: number) {
+  if (w < 44 || h < 24) return
+  if (boardTutorialLines().length || game.endCondition) return
+  button(x, y, w, h, text().common.background, cycleBoardBackground, "#2c5f8a")
 }
 
 function drawCover(file: string) {
@@ -474,8 +493,16 @@ function drawCover(file: string) {
   const w = image.width * scale
   const h = image.height * scale
   paintImage(image, (viewW - w) / 2, (viewH - h) / 2, w, h)
-  ctx.fillStyle = "rgba(255,250,243,0.28)"
+  const shade = backgroundShade()
+  if (shade <= 0) return
+  ctx.fillStyle = `rgba(12,8,6,${shade})`
   ctx.fillRect(0, 0, viewW, viewH)
+}
+
+function backgroundShade() {
+  const value = globalState?.backgroundShade
+  if (typeof value !== "number" || Number.isNaN(value)) return 0.42
+  return Math.min(1, Math.max(0, value))
 }
 
 function drawHome() {
@@ -861,12 +888,15 @@ function drawSettings() {
     globalState.soundVolume = value
     play("click2")
   }, row)
-  volumeRow(copy.settings.musicVolume, box.y + box.h * 0.42, globalState.musicVolume, (value) => {
+  volumeRow(copy.settings.musicVolume, box.y + box.h * 0.38, globalState.musicVolume, (value) => {
     globalState.musicVolume = value
+  }, row)
+  volumeRow(copy.settings.background, box.y + box.h * 0.52, backgroundShade(), (value) => {
+    globalState.backgroundShade = value
   }, row)
   const locale = resolveLocale(globalState.locale)
   const localeLabel = locale === "zh" ? "中文" : "English"
-  button(row.x, box.y + box.h * 0.56, row.w, 52, `${copy.settings.language}：${localeLabel}`, () => {
+  button(row.x, box.y + box.h * 0.66, row.w, 52, `${copy.settings.language}：${localeLabel}`, () => {
     const order = ["zh", "en"] as const
     const next = order[(order.indexOf(locale) + 1) % order.length] ?? "zh"
     globalState.locale = next
@@ -1101,6 +1131,8 @@ function drawCornerHud(top: Box, bottom: Box) {
   button(top.x + closeW + gap, y, restartW, btnH, copy.settings.restart, retryRound, "#9c3b32")
   const badgeW = Math.min(128, Math.max(84, top.w * 0.34))
   const badgeX = top.x + top.w - badgeW
+  const backgroundX = top.x + closeW + gap + restartW + gap
+  drawBackgroundButton(backgroundX, y, Math.min(64, badgeX - gap - backgroundX), btnH)
   const badgeY = top.y + Math.max(0, (top.h - 48) / 2)
   drawRoundBadge(badgeX, badgeY, badgeW, round)
 
@@ -1123,7 +1155,8 @@ function drawSideStats(box: Box) {
   const btnH = 34
   const gap = 8
   button(box.x, box.y, box.w, btnH, copy.common.close, leaveBoard, "#4c4635")
-  button(box.x, box.y + btnH + gap, box.w / 2, btnH, copy.settings.restart, retryRound, "#9c3b32")
+  button(box.x, box.y + btnH + gap, box.w / 2 - gap / 2, btnH, copy.settings.restart, retryRound, "#9c3b32")
+  drawBackgroundButton(box.x + box.w / 2 + gap / 2, box.y + btnH + gap, box.w / 2 - gap / 2, btnH)
   let y = box.y + btnH * 2 + gap + 10
   const badgeW = Math.min(box.w, 140)
   const badgeY = y
@@ -1221,11 +1254,18 @@ function drawStat(
   ctx.translate(x + w / 2, y + h / 2 - 5 * (1 - pop))
   ctx.scale(1.1 - 0.1 * pop, 1.1 - 0.1 * pop)
   ctx.translate(-w / 2, -h / 2)
-  ctx.fillStyle = getHueColor(hue)("30")
+  const shade = getHueColor(hue)
+  ctx.save()
+  ctx.globalAlpha = 1
+  ctx.fillStyle = shade("90")
+  roundRect(ctx, 0, 0, w, labelH, 6)
+  ctx.fill()
+  ctx.restore()
+  ctx.fillStyle = shade("30")
   ctx.textAlign = "center"
   ctx.textBaseline = "middle"
   ctx.font = `14px ${FONT}`
-  ctx.fillText(label, w / 2, labelH / 2, w)
+  ctx.fillText(label, w / 2, labelH / 2, w - 8)
   drawPill(0, labelH + 4, w, pillH, hue, value, started, extra?.bar)
   ctx.restore()
   return h

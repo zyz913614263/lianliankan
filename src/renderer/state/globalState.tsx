@@ -13,6 +13,7 @@ type GlobalState = {
   musicVolume: number
   locale: string
   difficulty: "easy" | "medium" | "hard" | "impossible"
+  backgroundShade?: number
 }
 
 const NAMESPACE = "global-state-v4"

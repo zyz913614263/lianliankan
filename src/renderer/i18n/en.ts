@@ -26,6 +26,7 @@ export const en = {
     buy: "buy",
     shop: "shop",
     close: "close",
+    background: "scene",
     paused: "paused",
     help: "Help",
     celebrate: "Celebrate!",
@@ -48,6 +49,7 @@ export const en = {
     newRun: "New adventure",
     goBack: "Go back home",
     language: "Language",
+    background: "Scene shade",
   },
   material: {
     quartz: "quartz",

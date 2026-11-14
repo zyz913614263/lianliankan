@@ -24,7 +24,6 @@ export function bindVolumes(sound: VolumeGetter, music: VolumeGetter) {
 const SOUND_TRACKS = [
   "click",
   "click2",
-  "clack",
   "ding",
   "coin",
   "coin2",
@@ -33,7 +32,6 @@ const SOUND_TRACKS = [
   "gong2",
   "wind",
   "shake",
-  "earthquake",
   "great",
   "grunt",
   "screech",
