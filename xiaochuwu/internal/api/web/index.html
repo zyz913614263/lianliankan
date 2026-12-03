@@ -1,0 +1,514 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>排行榜 · 小游戏榜单服务</title>
+<style>
+  :root {
+    --bg: #080c18;
+    --panel: rgba(20, 28, 48, 0.72);
+    --panel-solid: #141c30;
+    --line: rgba(120, 150, 210, 0.16);
+    --text: #e8eefc;
+    --muted: #8b9ab8;
+    --gold: #f6d071;
+    --silver: #cfdaea;
+    --bronze: #e2a06b;
+    --accent: #5b8cff;
+    --accent-2: #9b6bff;
+    --radius: 16px;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    min-height: 100vh;
+    -webkit-font-smoothing: antialiased;
+  }
+  .glow {
+    position: fixed; inset: 0; pointer-events: none; z-index: 0;
+    background:
+      radial-gradient(60% 40% at 12% 0%, rgba(91, 140, 255, 0.22), transparent 70%),
+      radial-gradient(50% 40% at 92% 8%, rgba(155, 107, 255, 0.18), transparent 70%),
+      radial-gradient(40% 30% at 50% 100%, rgba(246, 208, 113, 0.08), transparent 70%);
+  }
+  .wrap { position: relative; z-index: 1; max-width: 720px; margin: 0 auto; padding: 28px 18px 64px; }
+
+  header.top { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; margin-bottom: 18px; }
+  .brand { display: flex; flex-direction: column; gap: 6px; }
+  .brand h1 {
+    margin: 0; font-size: 26px; letter-spacing: 0.5px; font-weight: 700;
+    background: linear-gradient(100deg, #fff 10%, var(--gold) 60%, #ff9f68 100%);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+  }
+  .brand p { margin: 0; color: var(--muted); font-size: 12.5px; letter-spacing: 0.6px; }
+  .live {
+    display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted);
+    border: 1px solid var(--line); border-radius: 999px; padding: 5px 10px; background: rgba(12, 18, 34, 0.6);
+  }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: #38d39f; box-shadow: 0 0 8px #38d39f; }
+
+  .panel {
+    background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
+    backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+  }
+
+  .toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 16px; }
+  .tabs { display: flex; gap: 4px; padding: 4px; border-radius: 12px; background: rgba(10, 16, 30, 0.7); border: 1px solid var(--line); }
+  .tab {
+    border: 0; background: transparent; color: var(--muted); font-size: 13.5px; padding: 8px 14px;
+    border-radius: 9px; cursor: pointer; transition: all 0.18s ease; font-weight: 500;
+  }
+  .tab:hover { color: var(--text); }
+  .tab.active {
+    color: #fff; background: linear-gradient(135deg, rgba(91,140,255,0.85), rgba(155,107,255,0.85));
+    box-shadow: 0 6px 18px -8px rgba(91,140,255,0.9);
+  }
+  .spacer { flex: 1; }
+  .icon-btn {
+    border: 1px solid var(--line); background: rgba(10,16,30,0.7); color: var(--muted);
+    width: 38px; height: 38px; border-radius: 11px; cursor: pointer; font-size: 15px;
+    display: grid; place-items: center; transition: all 0.18s ease;
+  }
+  .icon-btn:hover { color: var(--text); border-color: rgba(120,150,210,0.4); }
+  .icon-btn.spin { animation: spin 0.8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .game-row { display: flex; gap: 8px; align-items: center; margin-bottom: 16px; }
+  .field {
+    display: flex; align-items: center; gap: 8px; background: rgba(10,16,30,0.75);
+    border: 1px solid var(--line); border-radius: 11px; padding: 0 12px; height: 38px; flex: 1;
+  }
+  .field label { font-size: 12px; color: var(--muted); white-space: nowrap; }
+  .field input {
+    background: transparent; border: 0; outline: none; color: var(--text); font-size: 13.5px;
+    width: 100%; min-width: 0; font-family: inherit;
+  }
+  .meta-line { font-size: 12px; color: var(--muted); display: flex; gap: 14px; flex-wrap: wrap; margin-bottom: 14px; }
+  .meta-line b { color: #c9d6f0; font-weight: 600; }
+
+  /* 领奖台 */
+  .podium { display: grid; grid-template-columns: 1fr 1.12fr 1fr; gap: 10px; align-items: end; margin-bottom: 14px; }
+  .pod {
+    position: relative; text-align: center; padding: 14px 8px 16px; border-radius: 14px;
+    border: 1px solid var(--line); background: linear-gradient(180deg, rgba(30, 40, 66, 0.9), rgba(16, 22, 38, 0.9));
+    overflow: hidden;
+  }
+  .pod::before { content: ""; position: absolute; inset: 0; opacity: 0.14; }
+  .pod.first { padding-top: 22px; padding-bottom: 20px; border-color: rgba(246, 208, 113, 0.42); }
+  .pod.first::before { background: radial-gradient(circle at 50% 0%, var(--gold), transparent 70%); }
+  .pod.second::before { background: radial-gradient(circle at 50% 0%, var(--silver), transparent 70%); }
+  .pod.third::before { background: radial-gradient(circle at 50% 0%, var(--bronze), transparent 70%); }
+  .crown { font-size: 20px; line-height: 1; margin-bottom: 6px; position: relative; }
+  .avatar {
+    width: 42px; height: 42px; margin: 0 auto 8px; border-radius: 50%; display: grid; place-items: center;
+    font-size: 15px; font-weight: 700; color: #0a1020; position: relative;
+    background: linear-gradient(135deg, #dfe8f7, #9fb2d4);
+    box-shadow: 0 6px 16px -8px rgba(0,0,0,0.8);
+  }
+  .pod.first .avatar { width: 50px; height: 50px; font-size: 17px; background: linear-gradient(135deg, #ffe7a3, #e9b949); }
+  .pod.second .avatar { background: linear-gradient(135deg, #eef3fb, #b9c7dc); }
+  .pod.third .avatar { background: linear-gradient(135deg, #ffd2b0, #cd8a58); }
+  .pod .name {
+    font-size: 12.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    padding: 0 4px; position: relative;
+  }
+  .pod .score { font-size: 13px; color: var(--gold); font-weight: 700; margin-top: 4px; position: relative; font-variant-numeric: tabular-nums; }
+  .pod.second .score { color: var(--silver); }
+  .pod.third .score { color: var(--bronze); }
+  .pod .rank-tag { font-size: 10px; color: var(--muted); margin-top: 2px; position: relative; letter-spacing: 1px; }
+
+  /* 列表 */
+  .list { padding: 4px; }
+  .row {
+    display: grid; grid-template-columns: 34px 1fr auto; gap: 10px; align-items: center;
+    padding: 11px 12px; border-radius: 11px; transition: background 0.16s ease;
+  }
+  .row:hover { background: rgba(91, 140, 255, 0.08); }
+  .row.me { background: linear-gradient(90deg, rgba(91,140,255,0.20), rgba(91,140,255,0.04)); border: 1px solid rgba(91,140,255,0.35); }
+  .rk {
+    width: 26px; height: 26px; border-radius: 8px; display: grid; place-items: center;
+    font-size: 12px; font-weight: 700; color: var(--muted); background: rgba(10,16,30,0.8);
+    border: 1px solid var(--line); font-variant-numeric: tabular-nums;
+  }
+  .rk.top { color: #0a1020; background: linear-gradient(135deg, #ffe7a3, #e9b949); border: 0; }
+  .who { min-width: 0; }
+  .who .n { font-size: 13.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .who .t { font-size: 11px; color: var(--muted); margin-top: 2px; }
+  .pts { font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; color: #dbe6fb; }
+  .pts small { font-size: 10px; color: var(--muted); font-weight: 400; margin-left: 3px; }
+
+  .empty, .skeleton { padding: 34px 16px; text-align: center; color: var(--muted); font-size: 13px; }
+  .skeleton { display: flex; flex-direction: column; gap: 10px; }
+  .sk-row { height: 42px; border-radius: 10px; background: linear-gradient(90deg, rgba(255,255,255,0.03), rgba(255,255,255,0.08), rgba(255,255,255,0.03)); background-size: 200% 100%; animation: shimmer 1.4s infinite; }
+  @keyframes shimmer { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
+
+  section.block { margin-top: 22px; }
+  .block-title { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+  .block-title h2 { margin: 0; font-size: 14px; letter-spacing: 0.5px; color: #c7d3ea; font-weight: 600; }
+  .hint { font-size: 11.5px; color: var(--muted); }
+
+  .mine-box { padding: 14px; }
+  .search-row { display: flex; gap: 8px; }
+  .search-row .field { flex: 1; }
+  .btn {
+    border: 0; border-radius: 11px; height: 38px; padding: 0 16px; cursor: pointer;
+    font-size: 13.5px; font-weight: 600; color: #fff; font-family: inherit;
+    background: linear-gradient(135deg, var(--accent), var(--accent-2));
+    box-shadow: 0 8px 20px -10px rgba(91,140,255,0.9);
+    transition: transform 0.15s ease, opacity 0.15s ease; white-space: nowrap;
+  }
+  .btn:hover { transform: translateY(-1px); }
+  .btn:active { transform: translateY(0); opacity: 0.9; }
+  .btn.ghost { background: rgba(10,16,30,0.8); border: 1px solid var(--line); color: var(--muted); box-shadow: none; }
+  .mine-result { margin-top: 12px; }
+  .mine-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .stat { background: rgba(10,16,30,0.72); border: 1px solid var(--line); border-radius: 11px; padding: 10px 12px; }
+  .stat span { display: block; font-size: 11px; color: var(--muted); margin-bottom: 4px; }
+  .stat b { font-size: 17px; font-variant-numeric: tabular-nums; color: #eaf1ff; }
+  .stat b.gold { color: var(--gold); }
+  .neighbors { margin-top: 10px; }
+
+  details.report { margin-top: 22px; }
+  details.report summary {
+    cursor: pointer; font-size: 12.5px; color: var(--muted); list-style: none;
+    display: flex; align-items: center; gap: 6px; padding: 4px 0;
+  }
+  details.report summary::-webkit-details-marker { display: none; }
+  details.report[open] summary { color: #c7d3ea; }
+  .report-form { margin-top: 10px; padding: 14px; display: grid; gap: 10px; }
+  .report-form .field { height: 36px; }
+  .report-form .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+
+  .toast {
+    position: fixed; left: 50%; bottom: 28px; transform: translate(-50%, 20px);
+    background: rgba(12, 18, 34, 0.96); border: 1px solid var(--line); color: var(--text);
+    padding: 10px 16px; border-radius: 12px; font-size: 13px; opacity: 0; pointer-events: none;
+    transition: all 0.22s ease; z-index: 10; max-width: calc(100vw - 32px);
+  }
+  .toast.show { opacity: 1; transform: translate(-50%, 0); }
+  .toast.err { border-color: rgba(255, 107, 107, 0.5); color: #ffb4b4; }
+
+  footer { text-align: center; color: #5f6c86; font-size: 11px; margin-top: 32px; letter-spacing: 0.4px; }
+
+  @media (max-width: 480px) {
+    .wrap { padding: 18px 12px 48px; }
+    .brand h1 { font-size: 21px; }
+    .tab { padding: 7px 10px; font-size: 12.5px; }
+    .podium { gap: 6px; }
+    .pod { padding: 10px 4px 12px; }
+    .pod .name { font-size: 11px; }
+    .avatar { width: 36px; height: 36px; }
+    .pod.first .avatar { width: 42px; height: 42px; }
+  }
+</style>
+</head>
+<body>
+<div class="glow"></div>
+<div class="wrap">
+  <header class="top">
+    <div class="brand">
+      <h1>排行榜</h1>
+      <p>小游戏榜单服务 · 实时排名 / 周期结算</p>
+    </div>
+    <div class="live"><span class="dot"></span><span id="liveText">连接中</span></div>
+  </header>
+
+  <div class="toolbar">
+    <div class="tabs" id="tabs">
+      <button class="tab active" data-board="daily">日榜</button>
+      <button class="tab" data-board="week">周榜</button>
+      <button class="tab" data-board="all">总榜</button>
+    </div>
+    <div class="spacer"></div>
+    <button class="icon-btn" id="refreshBtn" title="刷新">⟳</button>
+  </div>
+
+  <div class="game-row">
+    <div class="field">
+      <label for="gameInput">游戏</label>
+      <input id="gameInput" value="default" spellcheck="false" placeholder="gameId">
+    </div>
+    <button class="btn ghost" id="gameApply">切换</button>
+  </div>
+
+  <div class="meta-line">
+    <span>周期 <b id="periodText">—</b></span>
+    <span>上榜人数 <b id="totalText">—</b></span>
+    <span>更新于 <b id="updatedText">—</b></span>
+  </div>
+
+  <section class="podium" id="podium"></section>
+  <section class="panel list" id="list"></section>
+
+  <section class="block">
+    <div class="block-title">
+      <h2>我的排名</h2>
+      <span class="hint">输入 playerId 查看名次与身边玩家</span>
+    </div>
+    <div class="panel mine-box">
+      <div class="search-row">
+        <div class="field">
+          <label for="pidInput">ID</label>
+          <input id="pidInput" placeholder="例如 player_1001" spellcheck="false">
+        </div>
+        <button class="btn" id="myBtn">查询</button>
+      </div>
+      <div class="mine-result" id="mineResult"></div>
+    </div>
+  </section>
+
+  <details class="report">
+    <summary>⌁ 调试：上报一条成绩</summary>
+    <div class="panel report-form">
+      <div class="grid2">
+        <div class="field"><label for="rpId">ID</label><input id="rpId" placeholder="player_1001" spellcheck="false"></div>
+        <div class="field"><label for="rpName">昵称</label><input id="rpName" placeholder="无名剑客" spellcheck="false"></div>
+      </div>
+      <div class="grid2">
+        <div class="field"><label for="rpScore">分数</label><input id="rpScore" type="number" value="1000"></div>
+        <div class="field"><label for="rpBoard">榜单</label><input id="rpBoard" value="daily" spellcheck="false"></div>
+      </div>
+      <button class="btn" id="reportBtn">提交到榜单</button>
+      <span class="hint">若服务端启用了写入鉴权（X-Api-Key），此面板需换成正式客户端调用</span>
+    </div>
+  </details>
+
+  <footer>xiaochuwu · leaderboard service</footer>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+(function () {
+  const state = {
+    gameId: "default",
+    board: "daily",
+    period: "",
+    items: [],
+    total: 0,
+    selfId: "",
+    timer: null,
+  };
+
+  const $ = (id) => document.getElementById(id);
+
+  function toast(msg, isErr) {
+    const t = $("toast");
+    t.textContent = msg;
+    t.className = "toast show" + (isErr ? " err" : "");
+    clearTimeout(t._h);
+    t._h = setTimeout(() => { t.className = "toast"; }, 2600);
+  }
+
+  async function api(path, options) {
+    const res = await fetch(path, Object.assign({ headers: { "Content-Type": "application/json" } }, options || {}));
+    let body = null;
+    try { body = await res.json(); } catch (e) { /* ignore */ }
+    if (!res.ok || !body || body.code !== 0) {
+      throw new Error((body && body.message) || ("请求失败 " + res.status));
+    }
+    return body.data;
+  }
+
+  function fmtScore(n) {
+    if (n === null || n === undefined) return "—";
+    return Number(n).toLocaleString("zh-CN");
+  }
+
+  function initials(name) {
+    const s = (name || "?").trim();
+    return s.slice(0, 1).toUpperCase();
+  }
+
+  function relTime(iso) {
+    if (!iso) return "—";
+    const t = new Date(iso).getTime();
+    if (isNaN(t)) return "—";
+    const diff = Math.max(0, Date.now() - t);
+    if (diff < 60e3) return Math.floor(diff / 1000) + " 秒前";
+    if (diff < 3600e3) return Math.floor(diff / 60e3) + " 分钟前";
+    if (diff < 86400e3) return Math.floor(diff / 3600e3) + " 小时前";
+    return new Date(t).toLocaleDateString("zh-CN");
+  }
+
+  function periodLabel(board, period) {
+    if (!period) return "—";
+    if (period === "all-time") return "历史累计";
+    if (board === "daily" && /^\d{8}$/.test(period)) {
+      return period.slice(0, 4) + "-" + period.slice(4, 6) + "-" + period.slice(6, 8);
+    }
+    return period;
+  }
+
+  function skeleton() {
+    $("podium").innerHTML = "";
+    let rows = "";
+    for (let i = 0; i < 7; i++) rows += '<div class="sk-row"></div>';
+    $("list").innerHTML = '<div class="skeleton">' + rows + "</div>";
+  }
+
+  function renderPodium(items) {
+    const pod = $("podium");
+    if (!items.length) { pod.innerHTML = ""; return; }
+    const order = [items[1], items[0], items[2]];
+    const classes = ["second", "first", "third"];
+    pod.innerHTML = order.map((it, i) => {
+      if (!it) return '<div class="pod ' + classes[i] + '" style="visibility:hidden"></div>';
+      const crown = classes[i] === "first" ? '<div class="crown">👑</div>' : "";
+      return (
+        '<div class="pod ' + classes[i] + '">' + crown +
+        '<div class="avatar">' + initials(it.nickname) + "</div>" +
+        '<div class="name" title="' + escapeAttr(it.nickname) + '">' + escapeHtml(it.nickname) + "</div>" +
+        '<div class="score">' + fmtScore(it.score) + "</div>" +
+        '<div class="rank-tag">NO.' + it.rank + "</div>" +
+        "</div>"
+      );
+    }).join("");
+  }
+
+  function rowHtml(it) {
+    const isMe = state.selfId && it.playerId === state.selfId;
+    const top = it.rank <= 3 ? " top" : "";
+    return (
+      '<div class="row' + (isMe ? " me" : "") + '">' +
+      '<div class="rk' + top + '">' + it.rank + "</div>" +
+      '<div class="who"><div class="n">' + escapeHtml(it.nickname) +
+      (isMe ? ' <span class="hint">（我）</span>' : "") + "</div>" +
+      '<div class="t">' + escapeHtml(it.playerId) + " · " + relTime(it.updatedAt) + "</div></div>" +
+      '<div class="pts">' + fmtScore(it.score) + "<small>分</small></div></div>"
+    );
+  }
+
+  function renderList(items) {
+    const rest = items.filter((it) => it.rank > 3);
+    if (!rest.length) {
+      $("list").innerHTML = items.length
+        ? '<div class="empty">榜单人数不足 3 人，暂无后续排名</div>'
+        : '<div class="empty">这个榜单还没有成绩，快去抢占第一名吧</div>';
+      return;
+    }
+    $("list").innerHTML = rest.map(rowHtml).join("");
+  }
+
+  function escapeHtml(s) {
+    return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({
+      "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+    }[c]));
+  }
+  function escapeAttr(s) { return escapeHtml(s).replace(/"/g, "&quot;"); }
+
+  async function load() {
+    skeleton();
+    $("liveText").textContent = "加载中";
+    try {
+      const data = await api(
+        "/api/v1/leaderboard?gameId=" + encodeURIComponent(state.gameId) +
+        "&board=" + state.board + "&limit=100" +
+        (state.period ? "&period=" + state.period : "")
+      );
+      state.items = data.items || [];
+      state.total = data.total || 0;
+      state.period = data.period || "";
+      $("periodText").textContent = periodLabel(state.board, data.period);
+      $("totalText").textContent = state.total.toLocaleString("zh-CN");
+      $("updatedText").textContent = relTime(data.updatedAt);
+      renderPodium(state.items);
+      renderList(state.items);
+      $("liveText").textContent = "数据已同步";
+    } catch (e) {
+      $("liveText").textContent = "加载失败";
+      $("list").innerHTML = '<div class="empty">加载失败：' + escapeHtml(e.message) + "</div>";
+    }
+  }
+
+  async function queryMe() {
+    const pid = $("pidInput").value.trim();
+    if (!pid) { toast("请输入 playerId", true); return; }
+    const box = $("mineResult");
+    box.innerHTML = '<div class="empty">查询中…</div>';
+    try {
+      const data = await api(
+        "/api/v1/leaderboard/me?gameId=" + encodeURIComponent(state.gameId) +
+        "&board=" + state.board + "&playerId=" + encodeURIComponent(pid) + "&radius=2"
+      );
+      state.selfId = pid;
+      renderList(state.items);
+      if (!data.rank) {
+        box.innerHTML = '<div class="empty">未上榜：该玩家在本周期内还没有成绩</div>';
+        return;
+      }
+      box.innerHTML =
+        '<div class="mine-grid">' +
+        '<div class="stat"><span>我的名次</span><b class="gold">NO.' + data.rank + "</b></div>" +
+        '<div class="stat"><span>当前成绩</span><b>' + fmtScore(data.score) + "</b></div>" +
+        '<div class="stat"><span>超过玩家</span><b>' + (data.percentile ? data.percentile.toFixed(1) + "%" : "—") + "</b></div>" +
+        "</div>" +
+        '<div class="panel list neighbors">' + (data.neighbors || []).map(rowHtml).join("") + "</div>";
+    } catch (e) {
+      box.innerHTML = '<div class="empty">查询失败：' + escapeHtml(e.message) + "</div>";
+    }
+  }
+
+  async function submitScore() {
+    const playerId = $("rpId").value.trim();
+    const nickname = $("rpName").value.trim();
+    const score = Number($("rpScore").value);
+    const board = $("rpBoard").value.trim() || "daily";
+    if (!playerId) { toast("请填写 playerId", true); return; }
+    if (!Number.isFinite(score)) { toast("分数不合法", true); return; }
+    try {
+      const data = await api("/api/v1/scores", {
+        method: "POST",
+        body: JSON.stringify({ gameId: state.gameId, playerId: playerId, nickname: nickname, score: score, board: board }),
+      });
+      state.selfId = playerId;
+      toast("已提交，当前名次 NO." + data.result.rank);
+      await load();
+    } catch (e) {
+      toast(e.message, true);
+    }
+  }
+
+  // 事件绑定
+  $("tabs").addEventListener("click", (e) => {
+    const btn = e.target.closest(".tab");
+    if (!btn) return;
+    document.querySelectorAll(".tab").forEach((t) => t.classList.remove("active"));
+    btn.classList.add("active");
+    state.board = btn.dataset.board;
+    state.period = "";
+    load();
+  });
+
+  $("gameApply").addEventListener("click", () => {
+    const v = $("gameInput").value.trim() || "default";
+    state.gameId = v;
+    state.period = "";
+    load();
+  });
+
+  $("gameInput").addEventListener("keydown", (e) => { if (e.key === "Enter") $("gameApply").click(); });
+  $("pidInput").addEventListener("keydown", (e) => { if (e.key === "Enter") queryMe(); });
+
+  $("refreshBtn").addEventListener("click", () => {
+    const b = $("refreshBtn");
+    b.classList.add("spin");
+    load().finally(() => setTimeout(() => b.classList.remove("spin"), 400));
+  });
+
+  $("myBtn").addEventListener("click", queryMe);
+  $("reportBtn").addEventListener("click", submitScore);
+
+  // 自动刷新
+  state.timer = setInterval(() => {
+    if (!document.hidden) load();
+  }, 15000);
+
+  load();
+})();
+</script>
+</body>
+</html>
