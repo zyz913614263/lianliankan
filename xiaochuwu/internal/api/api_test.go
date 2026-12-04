@@ -35,7 +35,18 @@ func testConfig() config.Config {
 	cfg := config.Default()
 	cfg.RateLimit = 0 // 默认测试不限流
 	cfg.MaxBodyBytes = 64 << 10
+	cfg.TokenSecret = "test-token-secret"
+	cfg.WxSecret = "test-token-secret"
 	return cfg
+}
+
+func bearer(t *testing.T, openID string) map[string]string {
+	t.Helper()
+	raw, err := NewTokenSigner(testConfig().TokenSecret).Sign(openID, openID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return map[string]string{"Authorization": "Bearer " + raw}
 }
 
 type apiResp struct {
@@ -75,18 +86,18 @@ func TestSubmitAndQueryFlow(t *testing.T) {
 	ts, _ := newTestServer(t, testConfig())
 
 	body := `{"gameId":"demo","playerId":"p1001","nickname":"剑客","score":8800,"board":"daily"}`
-	status, resp := call(t, ts, http.MethodPost, "/api/v1/scores", body, nil)
+	status, resp := call(t, ts, http.MethodPost, "/api/v1/scores", body, bearer(t, "p1001"))
 	if status != http.StatusOK || resp.Code != 0 {
 		t.Fatalf("上报失败: %d %+v", status, resp)
 	}
 
 	// 再上报第二名
 	body2 := `{"gameId":"demo","playerId":"p1002","nickname":"法师","score":9900,"board":"daily"}`
-	if status, resp := call(t, ts, http.MethodPost, "/api/v1/scores", body2, nil); status != http.StatusOK {
+	if status, resp := call(t, ts, http.MethodPost, "/api/v1/scores", body2, bearer(t, "p1002")); status != http.StatusOK {
 		t.Fatalf("第二次上报: %d %+v", status, resp)
 	}
 
-	status, resp = call(t, ts, http.MethodGet, "/api/v1/leaderboard?gameId=demo&board=daily&limit=10", "", nil)
+	status, resp = call(t, ts, http.MethodGet, "/api/v1/leaderboard?gameId=demo&board=daily&limit=10", "", bearer(t, "p1001"))
 	if status != http.StatusOK || resp.Code != 0 {
 		t.Fatalf("查询失败: %d %+v", status, resp)
 	}
@@ -112,7 +123,7 @@ func TestSubmitAndQueryFlow(t *testing.T) {
 	}
 
 	// 我的排名
-	status, resp = call(t, ts, http.MethodGet, "/api/v1/leaderboard/me?gameId=demo&playerId=p1001&radius=1", "", nil)
+	status, resp = call(t, ts, http.MethodGet, "/api/v1/leaderboard/me?gameId=demo&playerId=p1001&radius=1", "", bearer(t, "p1001"))
 	if status != http.StatusOK {
 		t.Fatalf("我的排名: %d %+v", status, resp)
 	}
@@ -134,11 +145,12 @@ func TestSubmitAndQueryFlow(t *testing.T) {
 func TestSettleAndSnapshots(t *testing.T) {
 	ts, _ := newTestServer(t, testConfig())
 	body := `{"gameId":"demo","playerId":"p1","nickname":"甲","score":123}`
-	if status, _ := call(t, ts, http.MethodPost, "/api/v1/scores", body, nil); status != 200 {
+	auth := bearer(t, "p1")
+	if status, _ := call(t, ts, http.MethodPost, "/api/v1/scores", body, auth); status != 200 {
 		t.Fatalf("上报失败: %d", status)
 	}
 
-	status, resp := call(t, ts, http.MethodPost, "/api/v1/leaderboard/settle", `{"gameId":"demo","board":"daily","note":"e2e"}`, nil)
+	status, resp := call(t, ts, http.MethodPost, "/api/v1/leaderboard/settle", `{"gameId":"demo","board":"daily","note":"e2e"}`, auth)
 	if status != http.StatusOK || resp.Code != 0 {
 		t.Fatalf("结算失败: %d %+v", status, resp)
 	}
@@ -158,7 +170,7 @@ func TestSettleAndSnapshots(t *testing.T) {
 	}
 
 	// 列表
-	status, resp = call(t, ts, http.MethodGet, "/api/v1/snapshots?gameId=demo", "", nil)
+	status, resp = call(t, ts, http.MethodGet, "/api/v1/snapshots?gameId=demo", "", auth)
 	if status != 200 {
 		t.Fatalf("快照列表: %d %+v", status, resp)
 	}
@@ -171,13 +183,13 @@ func TestSettleAndSnapshots(t *testing.T) {
 	}
 
 	// 单个快照
-	status, resp = call(t, ts, http.MethodGet, "/api/v1/snapshots/"+snap.ID, "", nil)
+	status, resp = call(t, ts, http.MethodGet, "/api/v1/snapshots/"+snap.ID, "", auth)
 	if status != 200 {
 		t.Fatalf("读取快照: %d %+v", status, resp)
 	}
 
 	// 不存在的快照
-	status, _ = call(t, ts, http.MethodGet, "/api/v1/snapshots/not-exist", "", nil)
+	status, _ = call(t, ts, http.MethodGet, "/api/v1/snapshots/not-exist", "", auth)
 	if status != http.StatusNotFound {
 		t.Fatalf("不存在快照应返回 404, got %d", status)
 	}
@@ -186,67 +198,73 @@ func TestSettleAndSnapshots(t *testing.T) {
 func TestBadRequests(t *testing.T) {
 	ts, _ := newTestServer(t, testConfig())
 
+	auth := bearer(t, "p")
+	if status, _ := call(t, ts, http.MethodPost, "/api/v1/scores", `{"gameId":`, nil); status != http.StatusUnauthorized {
+		t.Fatalf("未带令牌应 401, got %d", status)
+	}
 	cases := []struct {
 		name, body string
 		wantStatus int
 	}{
 		{"坏 JSON", `{"gameId":`, http.StatusBadRequest},
-		{"缺 playerId", `{"gameId":"g","score":10}`, http.StatusBadRequest},
 		{"非法榜单", `{"playerId":"p","score":10,"board":"monthly"}`, http.StatusBadRequest},
 		{"负数分数越界", `{"playerId":"p","score":-9007199254740993}`, http.StatusBadRequest},
 	}
 	for _, c := range cases {
-		status, resp := call(t, ts, http.MethodPost, "/api/v1/scores", c.body, nil)
+		status, resp := call(t, ts, http.MethodPost, "/api/v1/scores", c.body, auth)
 		if status != c.wantStatus {
 			t.Fatalf("%s: status=%d(%s), want %d", c.name, status, resp.Message, c.wantStatus)
 		}
 	}
 
-	// 未知路径 / 错误方法
-	if status, _ := call(t, ts, http.MethodGet, "/api/v1/notfound", "", nil); status != http.StatusNotFound {
+	if status, _ := call(t, ts, http.MethodGet, "/api/v1/notfound", "", nil); status != http.StatusUnauthorized {
+		t.Fatalf("未授权的未知路径 status=%d", status)
+	}
+	if status, _ := call(t, ts, http.MethodGet, "/api/v1/notfound", "", auth); status != http.StatusNotFound {
 		t.Fatalf("未知路径 status=%d", status)
 	}
-	if status, _ := call(t, ts, http.MethodDelete, "/api/v1/scores", "", nil); status != http.StatusMethodNotAllowed {
+	if status, _ := call(t, ts, http.MethodDelete, "/api/v1/scores", "", auth); status != http.StatusMethodNotAllowed {
 		t.Fatalf("错误方法 status=%d", status)
 	}
 }
 
 func TestAuthAndLimit(t *testing.T) {
-	cfg := testConfig()
-	cfg.WriteKey = "secret"
-	ts, _ := newTestServer(t, cfg)
+	ts, _ := newTestServer(t, testConfig())
 
 	body := `{"gameId":"g","playerId":"p1","score":10}`
 	if status, _ := call(t, ts, http.MethodPost, "/api/v1/scores", body, nil); status != http.StatusUnauthorized {
-		t.Fatalf("缺 key 应 401, got %d", status)
+		t.Fatalf("缺令牌应 401, got %d", status)
 	}
 	if status, _ := call(t, ts, http.MethodPost, "/api/v1/scores", body,
-		map[string]string{"X-Api-Key": "wrong"}); status != http.StatusUnauthorized {
-		t.Fatalf("错误 key 应 401, got %d", status)
+		map[string]string{"Authorization": "Bearer not-a-token", "X-Api-Key": "secret"}); status != http.StatusUnauthorized {
+		t.Fatalf("无效令牌应 401, got %d", status)
 	}
-	status, resp := call(t, ts, http.MethodPost, "/api/v1/scores", body, map[string]string{"X-Api-Key": "secret"})
+	if status, _ := call(t, ts, http.MethodGet, "/api/v1/leaderboard?gameId=g", "", nil); status != http.StatusUnauthorized {
+		t.Fatalf("读接口未带令牌应 401, got %d", status)
+	}
+	auth := bearer(t, "p1")
+	status, resp := call(t, ts, http.MethodPost, "/api/v1/scores", body, auth)
 	if status != http.StatusOK {
-		t.Fatalf("正确 key 应放行: %d %+v", status, resp)
+		t.Fatalf("合法令牌应放行: %d %+v", status, resp)
 	}
-	// 读取默认不需要 key
-	if status, _ := call(t, ts, http.MethodGet, "/api/v1/leaderboard?gameId=g", "", nil); status != http.StatusOK {
-		t.Fatalf("读接口应公开: %d", status)
+	if status, _ := call(t, ts, http.MethodGet, "/api/v1/leaderboard?gameId=g", "", auth); status != http.StatusOK {
+		t.Fatalf("带令牌的读接口应放行: %d", status)
 	}
 
-	// 限流：每秒 1 次，突发 1
 	cfg2 := testConfig()
 	cfg2.RateLimit = 1
 	cfg2.RateBurst = 1
 	ts2, _ := newTestServer(t, cfg2)
 	body2 := `{"gameId":"g","playerId":"p1","score":10}`
-	if status, _ := call(t, ts2, http.MethodPost, "/api/v1/scores", body2, nil); status != http.StatusOK {
+	limited := bearer(t, "p1")
+	if status, _ := call(t, ts2, http.MethodPost, "/api/v1/scores", body2, limited); status != http.StatusOK {
 		t.Fatalf("首次上报: %d", status)
 	}
-	if status, resp := call(t, ts2, http.MethodPost, "/api/v1/scores", body2, nil); status != http.StatusTooManyRequests {
+	if status, resp := call(t, ts2, http.MethodPost, "/api/v1/scores", body2, limited); status != http.StatusTooManyRequests {
 		t.Fatalf("超频应 429, got %d %+v", status, resp)
 	}
 	time.Sleep(1100 * time.Millisecond)
-	if status, _ := call(t, ts2, http.MethodPost, "/api/v1/scores", body2, nil); status != http.StatusOK {
+	if status, _ := call(t, ts2, http.MethodPost, "/api/v1/scores", body2, limited); status != http.StatusOK {
 		t.Fatalf("令牌补充后应放行: %d", status)
 	}
 }
@@ -263,7 +281,7 @@ func TestIndexPageAndHealth(t *testing.T) {
 		t.Fatalf("首页 status=%d", resp.StatusCode)
 	}
 	raw, _ := io.ReadAll(resp.Body)
-	if !bytes.Contains(raw, []byte("排行榜")) {
+	if !bytes.Contains(raw, []byte("排行榜")) || bytes.Contains(raw, []byte("调试：上报一条成绩")) {
 		t.Fatalf("首页内容异常")
 	}
 
@@ -271,9 +289,8 @@ func TestIndexPageAndHealth(t *testing.T) {
 	if status != 200 || out.Code != 0 {
 		t.Fatalf("健康检查: %d %+v", status, out)
 	}
-	// 404 JSON 而不是首页
-	if status, _ := call(t, ts, http.MethodGet, "/nothing", "", nil); status != 404 {
-		t.Fatalf("未知路径应 404, got %d", status)
+	if status, _ := call(t, ts, http.MethodGet, "/nothing", "", nil); status != http.StatusUnauthorized {
+		t.Fatalf("未知路径未带令牌应 401, got %d", status)
 	}
 }
 

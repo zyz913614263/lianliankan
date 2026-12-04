@@ -4499,9 +4499,9 @@ if (g) {
       };
     });
   }
-  async function fetchBoard() {
+  async function fetchBoard(token) {
     var _a;
-    const data = await request(`/api/v1/leaderboard?gameId=${GAME_ID}&board=all&limit=20`, "GET");
+    const data = await request(`/api/v1/leaderboard?gameId=${GAME_ID}&board=all&limit=20`, "GET", void 0, token);
     return readEntries((_a = data.items) != null ? _a : []);
   }
   async function authorizeAndPublish(standing2, authLabel, onStatus) {
@@ -4513,7 +4513,7 @@ if (g) {
     rankLog("登录完成，开始上报成绩", { playerId: session.playerId, round: standing2.round, points: standing2.points });
     await submitScore(session.token, profile, standing2.round, standing2.points);
     rankLog("成绩已上报，开始拉取排行榜");
-    const entries = await fetchBoard();
+    const entries = await fetchBoard(session.token);
     rankLog("排行榜返回", { count: entries.length });
     return {
       playerId: session.playerId,

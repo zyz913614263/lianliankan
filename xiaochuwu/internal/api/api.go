@@ -67,6 +67,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/snapshots/{id}", s.handleSnapshot)
 
 	var h http.Handler = mux
+	h = s.withAuth(h)
 	h = s.withCORS(h)
 	h = s.withCommon(h)
 	return h

@@ -91,14 +91,16 @@ func run() error {
 		}
 	}()
 
+	if cfg.WxSecret == "" || cfg.TokenSecret == "" {
+		return fmt.Errorf("正式环境必须配置微信 AppSecret，所有接口都要校验登录令牌")
+	}
+
 	logger.Info("排行榜服务启动",
 		"addr", cfg.Addr,
 		"dataDir", cfg.DataDir,
 		"timezone", loc.String(),
 		"mode", cfg.ScoreMode,
-		"writeAuth", cfg.WriteKey != "",
-		"readAuth", cfg.ReadKey != "",
-		"wechatAuth", cfg.WxSecret != "",
+		"tokenAuth", true,
 	)
 
 	if err := httpServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {

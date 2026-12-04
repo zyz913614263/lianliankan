@@ -304,7 +304,7 @@ function readEntries(items: Array<{
   })
 }
 
-export async function fetchBoard() {
+export async function fetchBoard(token: string) {
   const data = await request<{
     items?: Array<{
       playerId?: string
@@ -312,7 +312,7 @@ export async function fetchBoard() {
       score?: number
       extras?: { round?: string; points?: string; avatar?: string }
     }>
-  }>(`/api/v1/leaderboard?gameId=${GAME_ID}&board=all&limit=20`, "GET")
+  }>(`/api/v1/leaderboard?gameId=${GAME_ID}&board=all&limit=20`, "GET", undefined, token)
   return readEntries(data.items ?? [])
 }
 
@@ -329,7 +329,7 @@ export async function authorizeAndPublish(
   rankLog("登录完成，开始上报成绩", { playerId: session.playerId, round: standing.round, points: standing.points })
   await submitScore(session.token, profile, standing.round, standing.points)
   rankLog("成绩已上报，开始拉取排行榜")
-  const entries = await fetchBoard()
+  const entries = await fetchBoard(session.token)
   rankLog("排行榜返回", { count: entries.length })
   return {
     playerId: session.playerId,

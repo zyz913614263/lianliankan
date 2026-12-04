@@ -83,10 +83,11 @@ func (s *Server) handleSession(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// handleSubmit 上报成绩。
+// handleSubmit 上报成绩。玩家身份只认令牌，不接受请求体里自报的 playerId。
 func (s *Server) handleSubmit(w http.ResponseWriter, r *http.Request) {
-	claims, ok := s.authorizeSubmit(w, r)
-	if !ok {
+	claims := claimsFrom(r)
+	if claims.OpenID == "" {
+		s.fail(w, r, http.StatusUnauthorized, codeUnauthorized, "需要登录令牌")
 		return
 	}
 	var req model.SubmitRequest
@@ -94,18 +95,16 @@ func (s *Server) handleSubmit(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, http.StatusBadRequest, codeBadRequest, err.Error())
 		return
 	}
-	if claims.OpenID != "" {
-		req.PlayerID = claims.OpenID
-		if strings.TrimSpace(req.Nickname) == "" {
-			req.Nickname = claims.Nickname
+	req.PlayerID = claims.OpenID
+	if strings.TrimSpace(req.Nickname) == "" {
+		req.Nickname = claims.Nickname
+	}
+	if claims.Avatar != "" {
+		if req.Extras == nil {
+			req.Extras = map[string]string{}
 		}
-		if claims.Avatar != "" {
-			if req.Extras == nil {
-				req.Extras = map[string]string{}
-			}
-			if strings.TrimSpace(req.Extras["avatar"]) == "" {
-				req.Extras["avatar"] = claims.Avatar
-			}
+		if strings.TrimSpace(req.Extras["avatar"]) == "" {
+			req.Extras["avatar"] = claims.Avatar
 		}
 	}
 
@@ -133,9 +132,6 @@ func (s *Server) handleSubmit(w http.ResponseWriter, r *http.Request) {
 
 // handleTop 查询排行榜（分页）。
 func (s *Server) handleTop(w http.ResponseWriter, r *http.Request) {
-	if !s.checkReadKey(w, r) {
-		return
-	}
 	limit, err := intQuery(r, "limit", 0, 0, 500)
 	if err != nil {
 		s.fail(w, r, http.StatusBadRequest, codeBadRequest, err.Error())
@@ -157,9 +153,6 @@ func (s *Server) handleTop(w http.ResponseWriter, r *http.Request) {
 
 // handleMy 查询指定玩家的名次与附近玩家。
 func (s *Server) handleMy(w http.ResponseWriter, r *http.Request) {
-	if !s.checkReadKey(w, r) {
-		return
-	}
 	playerID := q(r, "playerId")
 	if playerID == "" {
 		s.fail(w, r, http.StatusBadRequest, codeBadRequest, "缺少 playerId")
@@ -181,9 +174,6 @@ func (s *Server) handleMy(w http.ResponseWriter, r *http.Request) {
 
 // handleMeta 返回榜单概览，供前端渲染榜单切换。
 func (s *Server) handleMeta(w http.ResponseWriter, r *http.Request) {
-	if !s.checkReadKey(w, r) {
-		return
-	}
 	metas, err := s.svc.Meta(q(r, "gameId"))
 	if err != nil {
 		s.failErr(w, r, err)
@@ -202,9 +192,6 @@ type settleRequest struct {
 
 // handleSettle 手动结算榜单并生成快照。
 func (s *Server) handleSettle(w http.ResponseWriter, r *http.Request) {
-	if !s.checkWriteKey(w, r) {
-		return
-	}
 	var req settleRequest
 	if err := decodeJSON(w, r, s.cfg.MaxBodyBytes, &req); err != nil {
 		s.fail(w, r, http.StatusBadRequest, codeBadRequest, err.Error())
@@ -223,9 +210,6 @@ func (s *Server) handleSettle(w http.ResponseWriter, r *http.Request) {
 
 // handleSnapshots 列出结算快照。
 func (s *Server) handleSnapshots(w http.ResponseWriter, r *http.Request) {
-	if !s.checkReadKey(w, r) {
-		return
-	}
 	limit, err := intQuery(r, "limit", 20, 0, 100)
 	if err != nil {
 		s.fail(w, r, http.StatusBadRequest, codeBadRequest, err.Error())
@@ -241,9 +225,6 @@ func (s *Server) handleSnapshots(w http.ResponseWriter, r *http.Request) {
 
 // handleSnapshot 读取单个快照。
 func (s *Server) handleSnapshot(w http.ResponseWriter, r *http.Request) {
-	if !s.checkReadKey(w, r) {
-		return
-	}
 	snap, err := s.svc.GetSnapshot(r.PathValue("id"))
 	if err != nil {
 		s.failErr(w, r, err)
@@ -274,28 +255,6 @@ func intQuery(r *http.Request, key string, def, min, max int) (int, error) {
 type inputError struct{ msg string }
 
 func (e *inputError) Error() string { return e.msg }
-
-// authorizeSubmit 校验成绩上报身份。
-// 玩家请求必须带登录令牌；管理端仍可使用 X-Api-Key。
-// 两者都没配置时保持原有的开放上报，方便本地冒烟。
-func (s *Server) authorizeSubmit(w http.ResponseWriter, r *http.Request) (TokenClaims, bool) {
-	if raw := bearerToken(r.Header.Get("Authorization")); raw != "" {
-		claims, err := s.tokens.Verify(raw)
-		if err != nil {
-			s.fail(w, r, http.StatusUnauthorized, codeUnauthorized, err.Error())
-			return TokenClaims{}, false
-		}
-		return claims, true
-	}
-	if s.cfg.WxSecret != "" && s.cfg.WriteKey == "" {
-		s.fail(w, r, http.StatusUnauthorized, codeUnauthorized, "需要登录令牌")
-		return TokenClaims{}, false
-	}
-	if !s.checkWriteKey(w, r) {
-		return TokenClaims{}, false
-	}
-	return TokenClaims{}, true
-}
 
 func trimRunes(value string, limit int) string {
 	value = strings.TrimSpace(value)

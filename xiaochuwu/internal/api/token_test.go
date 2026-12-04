@@ -90,7 +90,8 @@ func TestSessionBindsScoreToOpenID(t *testing.T) {
 		t.Fatalf("上报失败: %d %+v", status, resp)
 	}
 
-	status, resp = call(t, ts, http.MethodGet, "/api/v1/leaderboard?gameId=xiaochuwu&board=all&limit=10", "", nil)
+	status, resp = call(t, ts, http.MethodGet, "/api/v1/leaderboard?gameId=xiaochuwu&board=all&limit=10", "",
+		map[string]string{"Authorization": "Bearer " + session.Token})
 	if status != http.StatusOK {
 		t.Fatalf("查询失败: %d %+v", status, resp)
 	}

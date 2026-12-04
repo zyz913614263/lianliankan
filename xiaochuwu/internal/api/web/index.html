@@ -261,22 +261,6 @@
     </div>
   </section>
 
-  <details class="report">
-    <summary>⌁ 调试：上报一条成绩</summary>
-    <div class="panel report-form">
-      <div class="grid2">
-        <div class="field"><label for="rpId">ID</label><input id="rpId" placeholder="player_1001" spellcheck="false"></div>
-        <div class="field"><label for="rpName">昵称</label><input id="rpName" placeholder="无名剑客" spellcheck="false"></div>
-      </div>
-      <div class="grid2">
-        <div class="field"><label for="rpScore">分数</label><input id="rpScore" type="number" value="1000"></div>
-        <div class="field"><label for="rpBoard">榜单</label><input id="rpBoard" value="daily" spellcheck="false"></div>
-      </div>
-      <button class="btn" id="reportBtn">提交到榜单</button>
-      <span class="hint">若服务端启用了写入鉴权（X-Api-Key），此面板需换成正式客户端调用</span>
-    </div>
-  </details>
-
   <footer>xiaochuwu · leaderboard service</footer>
 </div>
 <div class="toast" id="toast"></div>
@@ -452,26 +436,6 @@
     }
   }
 
-  async function submitScore() {
-    const playerId = $("rpId").value.trim();
-    const nickname = $("rpName").value.trim();
-    const score = Number($("rpScore").value);
-    const board = $("rpBoard").value.trim() || "daily";
-    if (!playerId) { toast("请填写 playerId", true); return; }
-    if (!Number.isFinite(score)) { toast("分数不合法", true); return; }
-    try {
-      const data = await api("/api/v1/scores", {
-        method: "POST",
-        body: JSON.stringify({ gameId: state.gameId, playerId: playerId, nickname: nickname, score: score, board: board }),
-      });
-      state.selfId = playerId;
-      toast("已提交，当前名次 NO." + data.result.rank);
-      await load();
-    } catch (e) {
-      toast(e.message, true);
-    }
-  }
-
   // 事件绑定
   $("tabs").addEventListener("click", (e) => {
     const btn = e.target.closest(".tab");
@@ -500,7 +464,6 @@
   });
 
   $("myBtn").addEventListener("click", queryMe);
-  $("reportBtn").addEventListener("click", submitScore);
 
   // 自动刷新
   state.timer = setInterval(() => {

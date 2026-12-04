@@ -14,6 +14,7 @@ type ctxKey int
 
 const (
 	ctxRequestID ctxKey = iota
+	ctxClaims
 )
 
 func requestID(ctx context.Context) string {
@@ -121,40 +122,54 @@ func allowOrigin(origin string, allowed []string) bool {
 	return false
 }
 
-// checkWriteKey 校验写接口鉴权。未配置 key 时放行。
-func (s *Server) checkWriteKey(w http.ResponseWriter, r *http.Request) bool {
-	if s.cfg.WriteKey == "" {
-		return true
-	}
-	if subtleEqual(r.Header.Get("X-Api-Key"), s.cfg.WriteKey) {
-		return true
-	}
-	s.fail(w, r, http.StatusUnauthorized, codeUnauthorized, "无效的 X-Api-Key")
-	return false
+// withAuth 校验玩家令牌。登录和健康检查不带令牌，其余请求都必须通过。
+func (s *Server) withAuth(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if authExempt(r) {
+			next.ServeHTTP(w, r)
+			return
+		}
+		claims, ok := s.authorize(w, r)
+		if !ok {
+			return
+		}
+		ctx := context.WithValue(r.Context(), ctxClaims, claims)
+		next.ServeHTTP(w, r.WithContext(ctx))
+	})
 }
 
-// checkReadKey 校验读接口鉴权。未配置 key 时公开。
-func (s *Server) checkReadKey(w http.ResponseWriter, r *http.Request) bool {
-	if s.cfg.ReadKey == "" {
+func authExempt(r *http.Request) bool {
+	switch r.URL.Path {
+	case "/", "/healthz":
 		return true
-	}
-	if subtleEqual(r.Header.Get("X-Api-Key"), s.cfg.ReadKey) {
-		return true
-	}
-	s.fail(w, r, http.StatusUnauthorized, codeUnauthorized, "无效的 X-Api-Key")
-	return false
-}
-
-// subtleEqual 定长比较，避免时序侧信道。
-func subtleEqual(a, b string) bool {
-	if len(a) != len(b) {
+	case "/api/v1/session":
+		return r.Method == http.MethodPost
+	default:
 		return false
 	}
-	var diff byte
-	for i := 0; i < len(a); i++ {
-		diff |= a[i] ^ b[i]
+}
+
+func (s *Server) authorize(w http.ResponseWriter, r *http.Request) (TokenClaims, bool) {
+	if s.tokens == nil {
+		s.fail(w, r, http.StatusServiceUnavailable, codeInternalError, "未配置令牌密钥")
+		return TokenClaims{}, false
 	}
-	return diff == 0
+	raw := bearerToken(r.Header.Get("Authorization"))
+	if raw == "" {
+		s.fail(w, r, http.StatusUnauthorized, codeUnauthorized, "需要登录令牌")
+		return TokenClaims{}, false
+	}
+	claims, err := s.tokens.Verify(raw)
+	if err != nil {
+		s.fail(w, r, http.StatusUnauthorized, codeUnauthorized, err.Error())
+		return TokenClaims{}, false
+	}
+	return claims, true
+}
+
+func claimsFrom(r *http.Request) TokenClaims {
+	claims, _ := r.Context().Value(ctxClaims).(TokenClaims)
+	return claims
 }
 
 func clientIP(r *http.Request) string {
