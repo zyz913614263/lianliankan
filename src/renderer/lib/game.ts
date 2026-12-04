@@ -269,12 +269,14 @@ export function selectTile({
       ) {
         play("ding")
       }
+      playClearCombo()
     } else {
       if (!resolveJumpingTiles({ tiles, tileDb })) {
         for (const tile of tiles) {
           animate({ id: tile.id, name: "shake" })
         }
         play("shake")
+        resetClearCombo()
       }
     }
 
@@ -286,6 +288,35 @@ export function selectTile({
       return
     }
   })
+}
+
+const CLEAR_VOICES = [
+  "great",
+  "nice",
+  "super",
+  "awesome",
+  "amazing",
+  "unreal",
+  "fantastic",
+  "legendary",
+] as const
+const CLEAR_GAP = 3000
+let clearClock = 0
+let clearStreak = 0
+
+function resetClearCombo() {
+  clearStreak = 0
+  clearClock = 0
+}
+
+function playClearCombo() {
+  const now = Date.now()
+  if (!clearClock || now - clearClock > CLEAR_GAP) clearStreak = 0
+  else clearStreak += 1
+  clearClock = now
+  if (clearStreak < 3) return
+  const index = Math.min(clearStreak - 3, CLEAR_VOICES.length - 1)
+  play(CLEAR_VOICES[index]!)
 }
 
 function frogMatchesLotus(cardIds: [CardId, CardId]) {

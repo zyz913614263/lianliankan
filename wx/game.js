@@ -2742,12 +2742,14 @@ if (g) {
         if (!isMutation(tile.cardId) && !isDragon(tile.cardId) && !isPhoenix(tile.cardId) && !isGem(tile.cardId) && !isJoker(tile.cardId) && !isWind(tile.cardId)) {
           play("ding");
         }
+        playClearCombo();
       } else {
         if (!resolveJumpingTiles({ tiles: tiles2, tileDb })) {
           for (const tile2 of tiles2) {
             animate({ id: tile2.id, name: "shake" });
           }
           play("shake");
+          resetClearCombo();
         }
       }
       const condition = gameOverCondition(tileDb, game2);
@@ -2757,6 +2759,32 @@ if (g) {
         return;
       }
     });
+  }
+  const CLEAR_VOICES = [
+    "great",
+    "nice",
+    "super",
+    "awesome",
+    "amazing",
+    "unreal",
+    "fantastic",
+    "legendary"
+  ];
+  const CLEAR_GAP = 3e3;
+  let clearClock = 0;
+  let clearStreak = 0;
+  function resetClearCombo() {
+    clearStreak = 0;
+    clearClock = 0;
+  }
+  function playClearCombo() {
+    const now = Date.now();
+    if (!clearClock || now - clearClock > CLEAR_GAP) clearStreak = 0;
+    else clearStreak += 1;
+    clearClock = now;
+    if (clearStreak < 3) return;
+    const index = Math.min(clearStreak - 3, CLEAR_VOICES.length - 1);
+    play(CLEAR_VOICES[index]);
   }
   function frogMatchesLotus(cardIds) {
     const [cardId1, cardId2] = cardIds;
@@ -5681,37 +5709,13 @@ if (g) {
       shakeY = 0;
     }
   }
-  const CLEAR_VOICES = [
-    "great",
-    "nice",
-    "super",
-    "awesome",
-    "amazing",
-    "unreal",
-    "fantastic",
-    "legendary"
-  ];
-  let clearClock = 0;
-  let clearStreak = 0;
   function chooseTile(tileId) {
     var _a, _b, _c, _d;
-    const removed = tiles.filterBy({ deleted: true }).length;
     const dragon = (_a = game.dragonRun) == null ? void 0 : _a.combo;
     const phoenix = (_b = game.phoenixRun) == null ? void 0 : _b.combo;
     selectTile({ tileDb: tiles, game, tileId });
-    if (tiles.filterBy({ deleted: true }).length > removed) playClearCombo();
     playRunCombo(dragon, (_c = game.dragonRun) == null ? void 0 : _c.combo, "dragon", "grunt", "end_dragon");
     playRunCombo(phoenix, (_d = game.phoenixRun) == null ? void 0 : _d.combo, "phoenix", "screech", "end_phoenix");
-  }
-  function playClearCombo() {
-    const now = Date.now();
-    if (!clearClock || now - clearClock > 3e3) clearStreak = 0;
-    else {
-      clearStreak += 1;
-      const voice = CLEAR_VOICES[clearStreak - 3];
-      if (voice) play(voice);
-    }
-    clearClock = now;
   }
   function playRunCombo(prev, combo, start, hit, end) {
     if (combo) play("thunder");
@@ -6484,12 +6488,10 @@ if (g) {
   function playSandboxTile(tileId) {
     var _a, _b, _c, _d;
     if (!sandboxDb || !sandboxGame || sandboxGame.endCondition) return;
-    const removed = sandboxDb.filterBy({ deleted: true }).length;
     const dragon = (_a = sandboxGame.dragonRun) == null ? void 0 : _a.combo;
     const phoenix = (_b = sandboxGame.phoenixRun) == null ? void 0 : _b.combo;
     play("click");
     selectTile({ tileDb: sandboxDb, game: sandboxGame, tileId });
-    if (sandboxDb.filterBy({ deleted: true }).length > removed) playClearCombo();
     playRunCombo(dragon, (_c = sandboxGame.dragonRun) == null ? void 0 : _c.combo, "dragon", "grunt", "end_dragon");
     playRunCombo(phoenix, (_d = sandboxGame.phoenixRun) == null ? void 0 : _d.combo, "phoenix", "screech", "end_phoenix");
   }
@@ -6863,7 +6865,7 @@ if (g) {
     const pillW = Math.max(28, ctx.measureText(cost).width + 14);
     drawCoinsPill(slot.x + (slot.w - pillW) / 2, slot.y + slot.pairH + 8, cost);
     ctx.restore();
-    if (slot.remain != null) drawRemainBadge(slot.x + slot.w, slot.y, slot.remain);
+    if (slot.remain != null) drawRemainBadge(left + visualW, slot.y + slot.pairH - 14, slot.remain);
     hits.push({ x: slot.x, y: slot.y, w: slot.w, h: slot.h, onTap: slot.onTap });
     if (!slot.spotlight) return;
     noteTutorialFocus({ x: slot.x - 4, y: slot.y - 8, w: slot.w + 8, h: slot.h + 10 }, () => {

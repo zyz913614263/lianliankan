@@ -1772,38 +1772,12 @@ function updateShake() {
   }
 }
 
-const CLEAR_VOICES = [
-  "great",
-  "nice",
-  "super",
-  "awesome",
-  "amazing",
-  "unreal",
-  "fantastic",
-  "legendary",
-] as const
-let clearClock = 0
-let clearStreak = 0
-
 function chooseTile(tileId: string) {
-  const removed = tiles.filterBy({ deleted: true }).length
   const dragon = game.dragonRun?.combo
   const phoenix = game.phoenixRun?.combo
   selectTile({ tileDb: tiles, game, tileId })
-  if (tiles.filterBy({ deleted: true }).length > removed) playClearCombo()
   playRunCombo(dragon, game.dragonRun?.combo, "dragon", "grunt", "end_dragon")
   playRunCombo(phoenix, game.phoenixRun?.combo, "phoenix", "screech", "end_phoenix")
-}
-
-function playClearCombo() {
-  const now = Date.now()
-  if (!clearClock || now - clearClock > 3000) clearStreak = 0
-  else {
-    clearStreak += 1
-    const voice = CLEAR_VOICES[clearStreak - 3]
-    if (voice) play(voice)
-  }
-  clearClock = now
 }
 
 function playRunCombo(
@@ -2719,12 +2693,10 @@ function resetSandbox() {
 
 function playSandboxTile(tileId: string) {
   if (!sandboxDb || !sandboxGame || sandboxGame.endCondition) return
-  const removed = sandboxDb.filterBy({ deleted: true }).length
   const dragon = sandboxGame.dragonRun?.combo
   const phoenix = sandboxGame.phoenixRun?.combo
   play("click")
   selectTile({ tileDb: sandboxDb, game: sandboxGame, tileId })
-  if (sandboxDb.filterBy({ deleted: true }).length > removed) playClearCombo()
   playRunCombo(dragon, sandboxGame.dragonRun?.combo, "dragon", "grunt", "end_dragon")
   playRunCombo(phoenix, sandboxGame.phoenixRun?.combo, "phoenix", "screech", "end_phoenix")
 }
@@ -3130,7 +3102,7 @@ function drawShopSlot(slot: {
   const pillW = Math.max(28, ctx.measureText(cost).width + 14)
   drawCoinsPill(slot.x + (slot.w - pillW) / 2, slot.y + slot.pairH + 8, cost)
   ctx.restore()
-  if (slot.remain != null) drawRemainBadge(slot.x + slot.w, slot.y, slot.remain)
+  if (slot.remain != null) drawRemainBadge(left + visualW, slot.y + slot.pairH - 14, slot.remain)
   hits.push({ x: slot.x, y: slot.y, w: slot.w, h: slot.h, onTap: slot.onTap })
   if (!slot.spotlight) return
   noteTutorialFocus({ x: slot.x - 4, y: slot.y - 8, w: slot.w + 8, h: slot.h + 10 }, () => {
