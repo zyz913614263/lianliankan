@@ -14,20 +14,32 @@ type GlobalState = {
   locale: string
   difficulty: "easy" | "medium" | "hard" | "impossible"
   backgroundShade?: number
+  musicEnabled?: boolean
 }
 
 const NAMESPACE = "global-state-v4"
+const MUSIC_VOLUME_DEFAULT = 0.2
+const MUSIC_VOLUME_KEY = "music-volume-default-v1"
 
 export function createGlobalState() {
-  return createPersistantMutable<GlobalState>({
+  const state = createPersistantMutable<GlobalState>({
     namespace: NAMESPACE,
     init: () => ({
       soundVolume: 1,
-      musicVolume: 1,
+      musicVolume: MUSIC_VOLUME_DEFAULT,
       difficulty: "easy",
       locale: resolveLocale(navigator.language),
     }),
   })
+  try {
+    if (!localStorage.getItem(MUSIC_VOLUME_KEY)) {
+      if (state.musicVolume === 1) state.musicVolume = MUSIC_VOLUME_DEFAULT
+      localStorage.setItem(MUSIC_VOLUME_KEY, "1")
+    }
+  } catch {
+    if (state.musicVolume === 1) state.musicVolume = MUSIC_VOLUME_DEFAULT
+  }
+  return state
 }
 
 const GlobalStateContext = createContext<GlobalState | undefined>()

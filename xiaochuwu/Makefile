@@ -10,9 +10,9 @@ all: test build
 build:
 	$(GO) build -trimpath -ldflags "-s -w" -o $(BIN) .
 
-## run: 本地启动，监听 :8080，数据写入 ./data
+## run: 本地启动，监听 :8888，数据写入 ./data
 run:
-	$(GO) run . -addr :8080 -data ./data
+	$(GO) run . -addr :8888 -data ./data
 
 ## test: 单元测试
 test:

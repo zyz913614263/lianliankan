@@ -68,8 +68,22 @@ import {
   DELETED_DURATION,
   FLOATING_NUMBER_DURATION,
 } from "@/state/animationState"
-import { bindVolumes, play, playMusic, preloadSounds, syncMusicVolume } from "./audio"
-import { type RankEntry, loadBoard, publishScore } from "./leaderboard"
+import {
+  bindVolumes,
+  musicEnabled,
+  play,
+  playMusic,
+  preloadSounds,
+  setMusicEnabled,
+  stopMusic,
+  syncMusicVolume,
+} from "./audio"
+import {
+  type RankEntry,
+  authorizeAndPublish,
+  cancelRankAuth,
+  syncStanding,
+} from "./leaderboard"
 
 const TILE_RATIO = 13 / 9
 const DECK_CAPACITY = 163
@@ -160,9 +174,11 @@ let deck: ReturnType<typeof createDeckState>
 let tiles: ReturnType<typeof createTileState>
 let globalState: ReturnType<typeof createGlobalState>
 let rankName = ""
-let rankDraft = ""
+let rankPlayerId = ""
 let rankEntries: RankEntry[] = []
-let rankKeyboard = false
+let rankMessage = ""
+let rankGen = 0
+const rankAvatars = new Map<string, WechatMinigame.Image>()
 
 function roundTitle(round: number) {
   const copy = text()
@@ -204,17 +220,6 @@ function boot() {
   }
 
   loadAssets("package-assets")
-  const board = loadBoard()
-  rankName = board.name
-  rankEntries = board.entries
-  wx.onKeyboardInput?.((res) => {
-    if (view !== "rank") return
-    rankDraft = res.value.slice(0, 12)
-  })
-  wx.onKeyboardConfirm?.((res) => {
-    if (view !== "rank") return
-    commitRankName(res.value)
-  })
 
   wx.onTouchStart((event) => {
     const touch = event.touches[0]
@@ -428,6 +433,7 @@ function startGame() {
     () => globalState.soundVolume,
     () => globalState.musicVolume,
   )
+  setMusicEnabled(globalState.musicEnabled !== false)
   booted = true
   setInterval(() => {
     if (run.stage !== "game" || game.pause || game.endCondition) return
@@ -579,7 +585,8 @@ function draw() {
   tutorialReplay = null
   const playing = view === "play" && run.stage === "game" && !game.endCondition
   const song = playing ? "game" : "music"
-  playMusic(song)
+  if (musicEnabled()) playMusic(song)
+  else stopMusic()
   drawCover(view === "play" ? backgroundFile() : "backgrounds/0.webp")
   if (view === "home") drawHome()
   else if (view === "help") drawHelp()
@@ -628,15 +635,20 @@ function backgroundFile() {
   return `backgrounds/${backgroundIndex()}.webp`
 }
 
-function cycleBoardBackground() {
-  chosenBackground = (backgroundIndex() + 1) % BOARD_BACKGROUNDS
+function toggleBoardMusic() {
+  if (!globalState) return
+  const on = !musicEnabled()
+  globalState.musicEnabled = on
+  setMusicEnabled(on)
   play("click")
 }
 
 function drawBackgroundButton(x: number, y: number, w: number, h: number) {
   if (w < 44 || h < 24) return
   if (boardTutorialLines().length || game.endCondition) return
-  button(x, y, w, h, text().common.background, cycleBoardBackground, "#2c5f8a")
+  const copy = text()
+  const on = musicEnabled()
+  button(x, y, w, h, on ? copy.common.musicOn : copy.common.musicOff, toggleBoardMusic, on ? "#3b9a36" : "#4c4635")
 }
 
 let coverCanvas: WechatMinigame.Canvas | null = null
@@ -710,8 +722,8 @@ function drawHome() {
   const buttonH = Math.min(64, Math.max(44, box.h * 0.1))
   const buttonW = box.w - 48
   const x = box.x + 24
-  const y0 = box.y + box.h * 0.3
-  const gap = Math.min(buttonH + 18, (box.h * 0.52) / 3)
+  const y0 = box.y + box.h * 0.24
+  const gap = Math.min(buttonH + 12, (box.h * 0.64) / 4)
   menuButton(copy.common.play, "tiles/dragonr.webp", x, y0, buttonW, buttonH, "#9c3b32", () => {
     view = "play"
     play("click")
@@ -725,6 +737,9 @@ function drawHome() {
     view = "settings"
     play("click")
   })
+  menuButton(copy.leaderboard.title, "tiles/windn.webp", x, y0 + gap * 3, buttonW, buttonH, "#8a5a2c", () => {
+    void openRank()
+  })
 }
 
 function standing() {
@@ -733,39 +748,33 @@ function standing() {
 }
 
 function openRank() {
-  const board = loadBoard()
-  rankName = board.name
-  rankDraft = board.name
-  rankEntries = board.entries
+  const gen = ++rankGen
+  const copy = text()
+  cancelRankAuth()
+  rankEntries = []
+  rankMessage = copy.leaderboard.loading
   view = "rank"
-  if (!rankName) showRankKeyboard()
-  else rankEntries = publishScore(rankName, standing().round, standing().points).entries
   play("click")
-}
-
-function showRankKeyboard() {
-  rankKeyboard = true
-  wx.showKeyboard?.({ defaultValue: rankDraft, maxLength: 12, confirmType: "done" })
-}
-
-function hideRankKeyboard() {
-  if (!rankKeyboard) return
-  rankKeyboard = false
-  wx.hideKeyboard?.()
-}
-
-function commitRankName(value: string) {
-  const name = value.trim().slice(0, 12)
-  if (!name) return
-  rankName = name
-  rankDraft = name
-  hideRankKeyboard()
-  rankEntries = publishScore(name, standing().round, standing().points).entries
-  play("click")
+  void authorizeAndPublish(standing(), copy.leaderboard.auth, (message) => {
+    if (gen !== rankGen) return
+    rankMessage = message
+  })
+    .then((board) => {
+      if (gen !== rankGen) return
+      rankPlayerId = board.playerId
+      rankName = board.name
+      rankEntries = board.entries
+      rankMessage = ""
+    })
+    .catch((error: unknown) => {
+      if (gen !== rankGen) return
+      rankMessage = error instanceof Error ? error.message : copy.leaderboard.empty
+    })
 }
 
 function closeRank() {
-  hideRankKeyboard()
+  rankGen += 1
+  cancelRankAuth()
   view = "home"
   play("click")
 }
@@ -779,34 +788,11 @@ function drawRank() {
   ctx.textBaseline = "middle"
   ctx.font = `32px ${FONT}`
   ctx.fillText(copy.leaderboard.title, box.x + box.w / 2, box.y + 40, box.w - 32)
-  if (!rankName) drawRankName(box)
-  else drawRankList(box)
+  if (rankMessage && !rankEntries.length) {
+    wrapText(rankMessage, box.x + 28, box.y + 88, box.w - 56, 28, "18px")
+  } else drawRankList(box)
   const bw = Math.min(240, box.w - 48)
   button(box.x + (box.w - bw) / 2, box.y + box.h - 72, bw, 48, copy.common.close, closeRank, "#4c4635")
-}
-
-function drawRankName(box: Box) {
-  const copy = text()
-  ctx.fillStyle = "#3a2a1a"
-  ctx.textAlign = "center"
-  ctx.textBaseline = "middle"
-  ctx.font = `20px ${FONT}`
-  ctx.fillText(copy.leaderboard.prompt, box.x + box.w / 2, box.y + box.h * 0.28, box.w - 48)
-  const field = { x: box.x + 32, y: box.y + box.h * 0.36, w: box.w - 64, h: 52 }
-  ctx.fillStyle = "#fffaf3"
-  roundRect(ctx, field.x, field.y, field.w, field.h, 12)
-  ctx.fill()
-  ctx.strokeStyle = "#8a5a2c"
-  ctx.lineWidth = 2
-  ctx.stroke()
-  ctx.fillStyle = rankDraft ? "#3a2a1a" : "#b3ad9b"
-  ctx.font = `22px ${FONT}`
-  ctx.fillText(rankDraft || copy.leaderboard.prompt, field.x + field.w / 2, field.y + field.h / 2, field.w - 24)
-  hits.push({ ...field, onTap: showRankKeyboard })
-  const bw = Math.min(240, box.w - 48)
-  button(box.x + (box.w - bw) / 2, field.y + 76, bw, 48, copy.leaderboard.confirm, () => {
-    commitRankName(rankDraft)
-  }, "#3b9a36")
 }
 
 function drawRankList(box: Box) {
@@ -824,16 +810,17 @@ function drawRankList(box: Box) {
   rankEntries.forEach((entry, index) => {
     const y = top + index * (rowH + 8)
     if (y + rowH > bottom) return
-    const mine = entry.name === rankName
+    const mine = !!rankPlayerId && entry.playerId === rankPlayerId
     ctx.fillStyle = mine ? "rgba(59,154,54,0.18)" : "rgba(255,250,243,0.72)"
     roundRect(ctx, box.x + 20, y, box.w - 40, rowH, 10)
     ctx.fill()
+    drawRankAvatar(entry.avatar, box.x + 56, y + 8, 32)
     ctx.fillStyle = "#3a2a1a"
     ctx.textAlign = "left"
     ctx.textBaseline = "middle"
     ctx.font = `18px ${FONT}`
     ctx.fillText(`${index + 1}`, box.x + 32, y + rowH / 2)
-    ctx.fillText(entry.name, box.x + 64, y + rowH / 2, box.w * 0.34)
+    ctx.fillText(entry.name, box.x + 96, y + rowH / 2, box.w * 0.28)
     ctx.textAlign = "right"
     const progress = entry.round > 0 ? roundTitle(entry.round) : copy.leaderboard.unranked
     ctx.font = `14px ${FONT}`
@@ -841,6 +828,31 @@ function drawRankList(box: Box) {
     ctx.font = `16px ${FONT}`
     ctx.fillText(fill(copy.leaderboard.points, { points: entry.points }), box.x + box.w - 32, y + 34, box.w * 0.42)
   })
+}
+
+function drawRankAvatar(url: string, x: number, y: number, size: number) {
+  ctx.save()
+  ctx.beginPath()
+  ctx.arc(x + size / 2, y + size / 2, size / 2, 0, Math.PI * 2)
+  ctx.clip()
+  const image = rankAvatarImage(url)
+  if (image) paintImage(image, x, y, size, size)
+  else {
+    ctx.fillStyle = "#d9c7ae"
+    ctx.fillRect(x, y, size, size)
+  }
+  ctx.restore()
+}
+
+function rankAvatarImage(url: string) {
+  if (!url) return undefined
+  let image = rankAvatars.get(url)
+  if (!image) {
+    image = wx.createImage()
+    image.src = url
+    rankAvatars.set(url, image)
+  }
+  return image.width > 0 ? image : undefined
 }
 
 function menuButton(
@@ -2592,7 +2604,7 @@ function goNext() {
     run.totalPoints += total
     run.stage = nextStage()
   })
-  if (rankName) rankEntries = publishScore(rankName, standing().round, standing().points).entries
+  void syncStanding(standing())
   play("click")
 }
 

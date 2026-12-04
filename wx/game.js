@@ -143,6 +143,8 @@ if (g) {
       shop: "shop",
       close: "close",
       background: "scene",
+      musicOn: "Music",
+      musicOff: "Mute",
       paused: "paused",
       help: "Help",
       celebrate: "Celebrate!",
@@ -172,7 +174,10 @@ if (g) {
       confirm: "OK",
       empty: "No scores yet",
       unranked: "No clears yet",
-      points: "{{points}} pts"
+      points: "{{points}} pts",
+      loading: "Waiting for your name and photo…",
+      uploading: "Sending your score…",
+      auth: "Allow name and photo"
     },
     material: {
       quartz: "quartz",
@@ -423,6 +428,8 @@ if (g) {
       shop: "商店",
       close: "关闭",
       background: "背景",
+      musicOn: "音乐",
+      musicOff: "静音",
       paused: "已暂停",
       help: "帮助",
       celebrate: "庆祝！",
@@ -452,7 +459,10 @@ if (g) {
       confirm: "确定",
       empty: "还没有成绩",
       unranked: "尚未通关",
-      points: "{{points}} 分"
+      points: "{{points}} 分",
+      loading: "正在获取头像和昵称…",
+      uploading: "正在上报成绩…",
+      auth: "授权头像和昵称"
     },
     material: {
       quartz: "石英",
@@ -675,6 +685,9 @@ if (g) {
   };
   let currentSong;
   let musicCtx;
+  let musicOn = true;
+  let musicPlaying = false;
+  let musicPos = 0;
   function bindVolumes(sound, music) {
     soundVolume = sound;
     readMusicVolume = music;
@@ -792,33 +805,60 @@ if (g) {
     }
     inner.play();
   }
+  function musicEnabled() {
+    return musicOn;
+  }
+  function setMusicEnabled(on) {
+    musicOn = on;
+    if (!on) stopMusic();
+  }
+  function ensureMusic() {
+    if (musicCtx) return musicCtx;
+    musicCtx = wx.createInnerAudioContext();
+    musicCtx.src = audioUrl("music/sprite.mp3");
+    musicCtx.obeyMuteSwitch = false;
+    musicCtx.onTimeUpdate(() => {
+      if (!musicCtx || !currentSong || !musicOn || !musicPlaying) return;
+      const clip = MUSIC[currentSong];
+      const end = clip.start + clip.duration;
+      if (musicCtx.currentTime >= end - 0.2) musicCtx.seek(clip.start);
+    });
+    return musicCtx;
+  }
+  function stopMusic() {
+    if (!musicCtx) return;
+    musicCtx.volume = 0;
+    if (!musicPlaying) return;
+    try {
+      musicPos = musicCtx.currentTime;
+    } catch (e2) {
+    }
+    try {
+      musicCtx.stop();
+    } catch (e2) {
+      musicCtx.pause();
+    }
+    musicPlaying = false;
+  }
   function playMusic(song) {
-    if (typeof wx === "undefined" || !audioReady) return;
-    if (!musicCtx) {
-      musicCtx = wx.createInnerAudioContext();
-      musicCtx.src = audioUrl("music/sprite.mp3");
-      musicCtx.onTimeUpdate(() => {
-        if (!musicCtx || !currentSong) return;
-        const clip2 = MUSIC[currentSong];
-        const end = clip2.start + clip2.duration;
-        if (musicCtx.currentTime >= end - 0.2) {
-          musicCtx.seek(clip2.start);
-        }
-      });
-    }
-    if (currentSong === song) {
-      syncMusicVolume();
-      return;
-    }
-    currentSong = song;
+    if (typeof wx === "undefined" || !audioReady || !musicOn) return;
+    const ctx2 = ensureMusic();
     const clip = MUSIC[song];
-    musicCtx.seek(clip.start);
     syncMusicVolume();
-    musicCtx.play();
+    if (currentSong === song && musicPlaying) return;
+    if (currentSong !== song) {
+      currentSong = song;
+      musicPos = clip.start;
+    }
+    const resume = musicPos >= clip.start && musicPos < clip.start + clip.duration - 0.3 ? musicPos : clip.start;
+    ctx2.seek(resume);
+    ctx2.volume = readMusicVolume();
+    ctx2.play();
+    musicPlaying = true;
   }
   function syncMusicVolume() {
     if (!musicCtx) return;
-    musicCtx.volume = readMusicVolume();
+    musicCtx.volume = musicOn ? readMusicVolume() : 0;
   }
   const equalFn = (a2, b) => a2 === b;
   const $PROXY = Symbol("solid-proxy");
@@ -3341,16 +3381,27 @@ if (g) {
     modifyMutable(mutable, reconcile(value));
   }
   const NAMESPACE = "global-state-v4";
+  const MUSIC_VOLUME_DEFAULT = 0.2;
+  const MUSIC_VOLUME_KEY = "music-volume-default-v1";
   function createGlobalState() {
-    return createPersistantMutable({
+    const state = createPersistantMutable({
       namespace: NAMESPACE,
       init: () => ({
         soundVolume: 1,
-        musicVolume: 1,
+        musicVolume: MUSIC_VOLUME_DEFAULT,
         difficulty: "easy",
         locale: resolveLocale(navigator.language)
       })
     });
+    try {
+      if (!localStorage.getItem(MUSIC_VOLUME_KEY)) {
+        if (state.musicVolume === 1) state.musicVolume = MUSIC_VOLUME_DEFAULT;
+        localStorage.setItem(MUSIC_VOLUME_KEY, "1");
+      }
+    } catch (e2) {
+      if (state.musicVolume === 1) state.musicVolume = MUSIC_VOLUME_DEFAULT;
+    }
+    return state;
   }
   const urlAlphabet = "useandom-26T198340PX75pxJACKVERYMINDBUSHWOLF_GQZbfghjklqvwyzrict";
   let nanoid = (size = 21) => {
@@ -4200,53 +4251,285 @@ if (g) {
       points: 276
     }
   };
-  const KEY = "whatajong-leaderboard-v1";
-  const MAX_ROWS = 20;
-  function emptyBoard() {
-    return { name: "", entries: [] };
+  const GAME_ID = "xiaochuwu";
+  const TOKEN_KEY = "whatajong-rank-token-v1";
+  const SCORE_UNIT = 1e9;
+  const RANK_API_BASE = "http://192.168.0.103:8888";
+  let authButton;
+  function rankLog(step, detail) {
+    if (detail === void 0) console.log("[rank] " + step);
+    else console.log("[rank] " + step, detail);
   }
-  function readRaw() {
+  function request(path, method, body, token) {
+    return new Promise((resolve, reject) => {
+      if (!wx.request) {
+        reject(new Error("排行榜请求失败"));
+        return;
+      }
+      const url = RANK_API_BASE + path;
+      rankLog("请求服务器", { method, url, hasToken: !!token });
+      wx.request({
+        url,
+        method,
+        data: body,
+        header: {
+          "Content-Type": "application/json",
+          ...token ? { Authorization: `Bearer ${token}` } : {}
+        },
+        success(res) {
+          const payload = res.data;
+          rankLog("服务器返回", { url, status: res.statusCode, code: payload == null ? void 0 : payload.code, message: payload == null ? void 0 : payload.message });
+          if (!payload || res.statusCode < 200 || res.statusCode >= 300 || payload.code !== 0) {
+            reject(new Error((payload == null ? void 0 : payload.message) || "排行榜请求失败"));
+            return;
+          }
+          resolve(payload.data);
+        },
+        fail(err) {
+          rankLog("服务器请求失败", { url, errMsg: err == null ? void 0 : err.errMsg });
+          reject(new Error((err == null ? void 0 : err.errMsg) || "排行榜请求失败"));
+        }
+      });
+    });
+  }
+  function readToken() {
     try {
-      const value = wx.getStorageSync(KEY);
+      const value = wx.getStorageSync(TOKEN_KEY);
       return typeof value === "string" ? value : "";
     } catch (e2) {
       return "";
     }
   }
-  function loadBoard() {
-    const raw = readRaw();
-    if (!raw) return emptyBoard();
+  function writeToken(token) {
+    wx.setStorageSync(TOKEN_KEY, token);
+  }
+  function clearToken() {
     try {
-      const parsed = JSON.parse(raw);
-      const name = typeof parsed.name === "string" ? parsed.name : "";
-      const entries = Array.isArray(parsed.entries) ? parsed.entries.filter(
-        (entry) => !!entry && typeof entry.name === "string" && typeof entry.round === "number" && typeof entry.points === "number"
-      ) : [];
-      return { name, entries };
+      wx.removeStorageSync(TOKEN_KEY);
     } catch (e2) {
-      return emptyBoard();
+      wx.setStorageSync(TOKEN_KEY, "");
     }
   }
-  function saveBoard(board) {
-    wx.setStorageSync(KEY, JSON.stringify(board));
+  function cancelRankAuth() {
+    authButton == null ? void 0 : authButton.destroy();
+    authButton = void 0;
   }
-  function better(next, current) {
-    if (next.round !== current.round) return next.round > current.round;
-    return next.points > current.points;
+  function wxLogin() {
+    return new Promise((resolve, reject) => {
+      if (!wx.login) {
+        reject(new Error("微信登录失败"));
+        return;
+      }
+      wx.login({
+        success(res) {
+          if (res.code) resolve(res.code);
+          else reject(new Error("微信登录失败"));
+        },
+        fail() {
+          reject(new Error("微信登录失败"));
+        }
+      });
+    });
   }
-  function publishScore(name, round, points) {
-    const trimmed = name.trim();
-    if (!trimmed) return loadBoard();
-    const board = loadBoard();
-    board.name = trimmed;
-    const next = { name: trimmed, round: Math.max(0, round), points: Math.max(0, points) };
-    const index = board.entries.findIndex((entry) => entry.name === trimmed);
-    if (index < 0) board.entries.push(next);
-    else if (better(next, board.entries[index])) board.entries[index] = next;
-    board.entries.sort((a2, b) => b.round - a2.round || b.points - a2.points || a2.name.localeCompare(b.name));
-    board.entries = board.entries.slice(0, MAX_ROWS);
-    saveBoard(board);
-    return board;
+  const PRIVACY_HINT = "请先在微信公众平台发布《用户隐私保护指引》。\n路径：设置 → 服务内容声明 → 用户隐私保护指引。\n声明收集「昵称、头像」，用途填排行榜展示，发布后再回来点排行榜。";
+  function explainAuthError(errMsg) {
+    if (errMsg == null ? void 0 : errMsg.includes("announce your privacy")) return PRIVACY_HINT;
+    return "";
+  }
+  function requirePrivacy() {
+    return new Promise((resolve, reject) => {
+      if (!wx.requirePrivacyAuthorize) {
+        rankLog("基础库没有 requirePrivacyAuthorize");
+        resolve();
+        return;
+      }
+      rankLog("请求隐私授权");
+      wx.requirePrivacyAuthorize({
+        success() {
+          rankLog("隐私授权已同意");
+          resolve();
+        },
+        fail(err) {
+          rankLog("隐私授权失败", err);
+          reject(new Error(explainAuthError(err == null ? void 0 : err.errMsg) || "需要同意隐私保护指引后才能上榜"));
+        }
+      });
+    });
+  }
+  function profileFrom(user) {
+    var _a, _b, _c, _d;
+    const nickName = (_b = (_a = user == null ? void 0 : user.nickName) == null ? void 0 : _a.trim()) != null ? _b : "";
+    if (!nickName) return void 0;
+    return { nickName, avatarUrl: (_d = (_c = user == null ? void 0 : user.avatarUrl) == null ? void 0 : _c.trim()) != null ? _d : "" };
+  }
+  function requestUserProfile(authLabel) {
+    return requirePrivacy().then(() => requestUserProfileAfterPrivacy(authLabel));
+  }
+  function requestUserProfileAfterPrivacy(authLabel) {
+    rankLog("开始获取头像和昵称");
+    cancelRankAuth();
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      const finish = (profile, reason) => {
+        if (settled) return;
+        settled = true;
+        cancelRankAuth();
+        if (!profile) {
+          rankLog("没有拿到头像昵称", reason);
+          reject(new Error(explainAuthError(reason) || reason || "需要头像和昵称才能上榜"));
+          return;
+        }
+        rankLog("已拿到头像昵称", { nickName: profile.nickName, avatarUrl: profile.avatarUrl });
+        resolve(profile);
+      };
+      const askButton = () => {
+        var _a;
+        if (authButton || settled) return;
+        if (!wx.createUserInfoButton) {
+          rankLog("基础库没有 createUserInfoButton，不会弹出授权按钮");
+          finish(void 0, "createUserInfoButton 不存在");
+          return;
+        }
+        const info = wx.getSystemInfoSync();
+        const width = Math.min(280, Math.max(180, info.windowWidth - 48));
+        const left = (info.windowWidth - width) / 2;
+        const top = info.windowHeight * 0.46;
+        rankLog("创建授权按钮", { left, top, width, windowWidth: info.windowWidth, windowHeight: info.windowHeight });
+        authButton = wx.createUserInfoButton({
+          type: "text",
+          text: authLabel,
+          style: {
+            left,
+            top,
+            width,
+            height: 48,
+            lineHeight: 48,
+            backgroundColor: "#8a5a2c",
+            color: "#fffaf3",
+            textAlign: "center",
+            fontSize: 18,
+            borderRadius: 10
+          }
+        });
+        (_a = authButton.show) == null ? void 0 : _a.call(authButton);
+        authButton.onTap((res) => {
+          rankLog("点击了授权按钮", { errMsg: res.errMsg, userInfo: res.userInfo });
+          const hint = explainAuthError(res.errMsg);
+          finish(hint ? void 0 : profileFrom(res.userInfo), hint || res.errMsg || "授权按钮没有返回昵称");
+        });
+      };
+      askButton();
+      if (!wx.getSetting) {
+        rankLog("没有 getSetting，只显示授权按钮");
+        return;
+      }
+      wx.getSetting({
+        success(res) {
+          var _a;
+          const allowed = !!((_a = res.authSetting) == null ? void 0 : _a["scope.userInfo"]);
+          rankLog("getSetting", { scopeUserInfo: allowed, authSetting: res.authSetting });
+          if (!allowed || !wx.getUserInfo) return;
+          wx.getUserInfo({
+            lang: "zh_CN",
+            success(info) {
+              rankLog("getUserInfo 直接返回，这次不会再弹授权框", info.userInfo);
+              const profile = profileFrom(info.userInfo);
+              if (profile) finish(profile, "");
+            },
+            fail(err) {
+              rankLog("getUserInfo 失败", err);
+              const hint = explainAuthError(err == null ? void 0 : err.errMsg);
+              if (hint) finish(void 0, hint);
+            }
+          });
+        },
+        fail(err) {
+          rankLog("getSetting 失败，等待点击授权按钮", err);
+        }
+      });
+    });
+  }
+  function encodeScore(round, points) {
+    const cleared = Math.max(0, Math.floor(round));
+    const score = Math.max(0, Math.min(SCORE_UNIT - 1, Math.floor(points)));
+    return cleared * SCORE_UNIT + score;
+  }
+  async function login(profile) {
+    rankLog("wx.login");
+    const code = await wxLogin();
+    rankLog("wx.login 成功", { codeLength: code.length });
+    const session = await request(
+      "/api/v1/session",
+      "POST",
+      { code, nickname: profile.nickName, avatarUrl: profile.avatarUrl }
+    );
+    writeToken(session.token);
+    return session;
+  }
+  async function submitScore(token, profile, round, points) {
+    await request(
+      "/api/v1/scores",
+      "POST",
+      {
+        gameId: GAME_ID,
+        score: encodeScore(round, points),
+        board: "all",
+        nickname: profile.nickName,
+        extras: {
+          round: String(Math.max(0, Math.floor(round))),
+          points: String(Math.max(0, Math.floor(points))),
+          avatar: profile.avatarUrl
+        }
+      },
+      token
+    );
+  }
+  function readEntries(items) {
+    return items.map((item) => {
+      var _a, _b, _c, _d, _e, _f, _g, _h;
+      const round = Number((_a = item.extras) == null ? void 0 : _a.round);
+      const points = Number((_b = item.extras) == null ? void 0 : _b.points);
+      const score = (_c = item.score) != null ? _c : 0;
+      return {
+        playerId: (_d = item.playerId) != null ? _d : "",
+        name: item.nickname || "玩家",
+        round: Number.isFinite(round) && ((_e = item.extras) == null ? void 0 : _e.round) ? round : Math.floor(score / SCORE_UNIT),
+        points: Number.isFinite(points) && ((_f = item.extras) == null ? void 0 : _f.points) ? points : score % SCORE_UNIT,
+        avatar: (_h = (_g = item.extras) == null ? void 0 : _g.avatar) != null ? _h : ""
+      };
+    });
+  }
+  async function fetchBoard() {
+    var _a;
+    const data = await request(`/api/v1/leaderboard?gameId=${GAME_ID}&board=all&limit=20`, "GET");
+    return readEntries((_a = data.items) != null ? _a : []);
+  }
+  async function authorizeAndPublish(standing2, authLabel, onStatus) {
+    rankLog("打开排行榜", standing2);
+    onStatus == null ? void 0 : onStatus("请点击中间的「授权头像和昵称」");
+    const profile = await requestUserProfile(authLabel);
+    onStatus == null ? void 0 : onStatus("正在登录并上报成绩…");
+    const session = await login(profile);
+    rankLog("登录完成，开始上报成绩", { playerId: session.playerId, round: standing2.round, points: standing2.points });
+    await submitScore(session.token, profile, standing2.round, standing2.points);
+    rankLog("成绩已上报，开始拉取排行榜");
+    const entries = await fetchBoard();
+    rankLog("排行榜返回", { count: entries.length });
+    return {
+      playerId: session.playerId,
+      name: profile.nickName,
+      avatar: profile.avatarUrl,
+      entries
+    };
+  }
+  async function syncStanding(standing2) {
+    const token = readToken();
+    if (!token) return;
+    try {
+      await submitScore(token, { nickName: "", avatarUrl: "" }, standing2.round, standing2.points);
+    } catch (e2) {
+      clearToken();
+    }
   }
   var define_ASSET_PACK_default = { "backgrounds/0.webp": "backgrounds/0.jpg", "backgrounds/1.webp": "backgrounds/1.jpg", "backgrounds/2.webp": "backgrounds/2.jpg", "backgrounds/3.webp": "backgrounds/3.jpg", "backgrounds/4.webp": "backgrounds/4.jpg", "backgrounds/5.webp": "backgrounds/5.jpg", "sprites/muzzle.webp": "sprites/muzzle.png", "sprites/smoke.webp": "sprites/smoke.png", "textures/2.webp": "textures/2.jpg", "tiles/bam1.webp": "tiles/bam1.png", "tiles/bam2.webp": "tiles/bam2.png", "tiles/bam3.webp": "tiles/bam3.png", "tiles/bam4.webp": "tiles/bam4.png", "tiles/bam5.webp": "tiles/bam5.png", "tiles/bam6.webp": "tiles/bam6.png", "tiles/bam7.webp": "tiles/bam7.png", "tiles/bam8.webp": "tiles/bam8.png", "tiles/bam9.webp": "tiles/bam9.png", "tiles/crack1.webp": "tiles/crack1.png", "tiles/crack2.webp": "tiles/crack2.png", "tiles/crack3.webp": "tiles/crack3.png", "tiles/crack4.webp": "tiles/crack4.png", "tiles/crack5.webp": "tiles/crack5.png", "tiles/crack6.webp": "tiles/crack6.png", "tiles/crack7.webp": "tiles/crack7.png", "tiles/crack8.webp": "tiles/crack8.png", "tiles/crack9.webp": "tiles/crack9.png", "tiles/dot1.webp": "tiles/dot1.png", "tiles/dot2.webp": "tiles/dot2.png", "tiles/dot3.webp": "tiles/dot3.png", "tiles/dot4.webp": "tiles/dot4.png", "tiles/dot5.webp": "tiles/dot5.png", "tiles/dot6.webp": "tiles/dot6.png", "tiles/dot7.webp": "tiles/dot7.png", "tiles/dot8.webp": "tiles/dot8.png", "tiles/dot9.webp": "tiles/dot9.png", "tiles/dragonb.webp": "tiles/dragonb.png", "tiles/dragong.webp": "tiles/dragong.png", "tiles/dragonk.webp": "tiles/dragonk.png", "tiles/dragonr.webp": "tiles/dragonr.png", "tiles/elementb1.webp": "tiles/elementb1.png", "tiles/elementb2.webp": "tiles/elementb2.png", "tiles/elementg1.webp": "tiles/elementg1.png", "tiles/elementg2.webp": "tiles/elementg2.png", "tiles/elementk1.webp": "tiles/elementk1.png", "tiles/elementk2.webp": "tiles/elementk2.png", "tiles/elementr1.webp": "tiles/elementr1.png", "tiles/elementr2.webp": "tiles/elementr2.png", "tiles/flower1.webp": "tiles/flower1.png", "tiles/flower2.webp": "tiles/flower2.png", "tiles/flower3.webp": "tiles/flower3.png", "tiles/frogb.webp": "tiles/frogb.png", "tiles/frogg.webp": "tiles/frogg.png", "tiles/frogr.webp": "tiles/frogr.png", "tiles/gemb.webp": "tiles/gemb.png", "tiles/gemg.webp": "tiles/gemg.png", "tiles/gemk.webp": "tiles/gemk.png", "tiles/gemr.webp": "tiles/gemr.png", "tiles/joker.webp": "tiles/joker.png", "tiles/lotusb.webp": "tiles/lotusb.png", "tiles/lotusg.webp": "tiles/lotusg.png", "tiles/lotusr.webp": "tiles/lotusr.png", "tiles/mutation1.webp": "tiles/mutation1.png", "tiles/mutation2.webp": "tiles/mutation2.png", "tiles/mutation3.webp": "tiles/mutation3.png", "tiles/phoenix.webp": "tiles/phoenix.png", "tiles/rabbitb.webp": "tiles/rabbitb.png", "tiles/rabbitg.webp": "tiles/rabbitg.png", "tiles/rabbitr.webp": "tiles/rabbitr.png", "tiles/shadowb.webp": "tiles/shadowb.png", "tiles/shadowg.webp": "tiles/shadowg.png", "tiles/shadowr.webp": "tiles/shadowr.png", "tiles/sparrowb.webp": "tiles/sparrowb.png", "tiles/sparrowg.webp": "tiles/sparrowg.png", "tiles/sparrowr.webp": "tiles/sparrowr.png", "tiles/taijitub1.webp": "tiles/taijitub1.png", "tiles/taijitub2.webp": "tiles/taijitub2.png", "tiles/taijitug1.webp": "tiles/taijitug1.png", "tiles/taijitug2.webp": "tiles/taijitug2.png", "tiles/taijitur1.webp": "tiles/taijitur1.png", "tiles/taijitur2.webp": "tiles/taijitur2.png", "tiles/winde.webp": "tiles/winde.png", "tiles/windn.webp": "tiles/windn.png", "tiles/winds.webp": "tiles/winds.png", "tiles/windw.webp": "tiles/windw.png" };
   const TILE_RATIO = 13 / 9;
@@ -4313,10 +4596,11 @@ if (g) {
   let deck;
   let tiles;
   let globalState;
-  let rankName = "";
-  let rankDraft = "";
+  let rankPlayerId = "";
   let rankEntries = [];
-  let rankKeyboard = false;
+  let rankMessage = "";
+  let rankGen = 0;
+  const rankAvatars = /* @__PURE__ */ new Map();
   function roundTitle(round) {
     const copy = text();
     const progress2 = roundProgress(round);
@@ -4342,7 +4626,6 @@ if (g) {
     return DICTS[resolveLocale(globalState.locale)];
   }
   function boot() {
-    var _a, _b;
     canvas = wx.createCanvas();
     ctx = canvas.getContext("2d");
     resize();
@@ -4353,23 +4636,12 @@ if (g) {
     } catch (e2) {
     }
     loadAssets("package-assets");
-    const board = loadBoard();
-    rankName = board.name;
-    rankEntries = board.entries;
-    (_a = wx.onKeyboardInput) == null ? void 0 : _a.call(wx, (res) => {
-      if (view !== "rank") return;
-      rankDraft = res.value.slice(0, 12);
-    });
-    (_b = wx.onKeyboardConfirm) == null ? void 0 : _b.call(wx, (res) => {
-      if (view !== "rank") return;
-      commitRankName(res.value);
-    });
     wx.onTouchStart((event) => {
-      var _a2, _b2;
+      var _a, _b;
       const touch = event.touches[0];
       if (!touch || !booted) return;
-      const x = (_a2 = touch.x) != null ? _a2 : touch.clientX;
-      const y2 = (_b2 = touch.y) != null ? _b2 : touch.clientY;
+      const x = (_a = touch.x) != null ? _a : touch.clientX;
+      const y2 = (_b = touch.y) != null ? _b : touch.clientY;
       const hit = [...hits].reverse().find(
         (box) => x >= box.x && x <= box.x + box.w && y2 >= box.y && y2 <= box.y + box.h
       );
@@ -4393,20 +4665,20 @@ if (g) {
       hit.onTap();
     });
     wx.onTouchMove((event) => {
-      var _a2;
+      var _a;
       if (!deckDragging) return;
       const touch = event.touches[0];
       if (!touch) return;
-      const y2 = (_a2 = touch.y) != null ? _a2 : touch.clientY;
+      const y2 = (_a = touch.y) != null ? _a : touch.clientY;
       deckScroll = Math.min(deckScrollMax, Math.max(0, deckScroll - (y2 - deckLastY)));
       deckLastY = y2;
     });
     wx.onTouchMove((event) => {
-      var _a2;
+      var _a;
       if (!helpDragging) return;
       const touch = event.touches[0];
       if (!touch) return;
-      const y2 = (_a2 = touch.y) != null ? _a2 : touch.clientY;
+      const y2 = (_a = touch.y) != null ? _a : touch.clientY;
       helpScroll = Math.min(helpScrollMax, Math.max(0, helpScroll - (y2 - deckLastY)));
       deckLastY = y2;
     });
@@ -4546,6 +4818,7 @@ if (g) {
       () => globalState.soundVolume,
       () => globalState.musicVolume
     );
+    setMusicEnabled(globalState.musicEnabled !== false);
     booted = true;
     setInterval(() => {
       if (run.stage !== "game" || game.pause || game.endCondition) return;
@@ -4677,7 +4950,8 @@ if (g) {
     tutorialReplay = null;
     const playing = view === "play" && run.stage === "game" && !game.endCondition;
     const song = playing ? "game" : "music";
-    playMusic(song);
+    if (musicEnabled()) playMusic(song);
+    else stopMusic();
     drawCover(view === "play" ? backgroundFile() : "backgrounds/0.webp");
     if (view === "home") drawHome();
     else if (view === "help") drawHelp();
@@ -4706,23 +4980,26 @@ if (g) {
     );
   }
   const BOARD_BACKGROUNDS = 6;
-  let chosenBackground = null;
   function backgroundIndex() {
-    if (chosenBackground != null) return chosenBackground;
     const rnd = new a(`${run.runId}-${run.round}`);
     return Math.floor(rnd.next() * BOARD_BACKGROUNDS);
   }
   function backgroundFile() {
     return `backgrounds/${backgroundIndex()}.webp`;
   }
-  function cycleBoardBackground() {
-    chosenBackground = (backgroundIndex() + 1) % BOARD_BACKGROUNDS;
+  function toggleBoardMusic() {
+    if (!globalState) return;
+    const on = !musicEnabled();
+    globalState.musicEnabled = on;
+    setMusicEnabled(on);
     play("click");
   }
   function drawBackgroundButton(x, y2, w, h) {
     if (w < 44 || h < 24) return;
     if (boardTutorialLines().length || game.endCondition) return;
-    button(x, y2, w, h, text().common.background, cycleBoardBackground, "#2c5f8a");
+    const copy = text();
+    const on = musicEnabled();
+    button(x, y2, w, h, on ? copy.common.musicOn : copy.common.musicOff, toggleBoardMusic, on ? "#3b9a36" : "#4c4635");
   }
   let coverCanvas = null;
   let coverKey = "";
@@ -4791,8 +5068,8 @@ if (g) {
     const buttonH = Math.min(64, Math.max(44, box.h * 0.1));
     const buttonW = box.w - 48;
     const x = box.x + 24;
-    const y0 = box.y + box.h * 0.3;
-    const gap = Math.min(buttonH + 18, box.h * 0.52 / 3);
+    const y0 = box.y + box.h * 0.24;
+    const gap = Math.min(buttonH + 12, box.h * 0.64 / 4);
     menuButton(copy.common.play, "tiles/dragonr.webp", x, y0, buttonW, buttonH, "#9c3b32", () => {
       view = "play";
       play("click");
@@ -4806,33 +5083,39 @@ if (g) {
       view = "settings";
       play("click");
     });
+    menuButton(copy.leaderboard.title, "tiles/windn.webp", x, y0 + gap * 3, buttonW, buttonH, "#8a5a2c", () => {
+      void openRank();
+    });
   }
   function standing() {
     const cleared = run.stage === "game" ? run.round - 1 : run.round;
     return { round: Math.max(0, cleared), points: Math.max(0, run.totalPoints) };
   }
-  function showRankKeyboard() {
-    var _a;
-    rankKeyboard = true;
-    (_a = wx.showKeyboard) == null ? void 0 : _a.call(wx, { defaultValue: rankDraft, maxLength: 12, confirmType: "done" });
-  }
-  function hideRankKeyboard() {
-    var _a;
-    if (!rankKeyboard) return;
-    rankKeyboard = false;
-    (_a = wx.hideKeyboard) == null ? void 0 : _a.call(wx);
-  }
-  function commitRankName(value) {
-    const name = value.trim().slice(0, 12);
-    if (!name) return;
-    rankName = name;
-    rankDraft = name;
-    hideRankKeyboard();
-    rankEntries = publishScore(name, standing().round, standing().points).entries;
+  function openRank() {
+    const gen = ++rankGen;
+    const copy = text();
+    cancelRankAuth();
+    rankEntries = [];
+    rankMessage = copy.leaderboard.loading;
+    view = "rank";
     play("click");
+    void authorizeAndPublish(standing(), copy.leaderboard.auth, (message) => {
+      if (gen !== rankGen) return;
+      rankMessage = message;
+    }).then((board) => {
+      if (gen !== rankGen) return;
+      rankPlayerId = board.playerId;
+      board.name;
+      rankEntries = board.entries;
+      rankMessage = "";
+    }).catch((error) => {
+      if (gen !== rankGen) return;
+      rankMessage = error instanceof Error ? error.message : copy.leaderboard.empty;
+    });
   }
   function closeRank() {
-    hideRankKeyboard();
+    rankGen += 1;
+    cancelRankAuth();
     view = "home";
     play("click");
   }
@@ -4845,33 +5128,11 @@ if (g) {
     ctx.textBaseline = "middle";
     ctx.font = `32px ${FONT}`;
     ctx.fillText(copy.leaderboard.title, box.x + box.w / 2, box.y + 40, box.w - 32);
-    if (!rankName) drawRankName(box);
-    else drawRankList(box);
+    if (rankMessage && !rankEntries.length) {
+      wrapText(rankMessage, box.x + 28, box.y + 88, box.w - 56, 28, "18px");
+    } else drawRankList(box);
     const bw = Math.min(240, box.w - 48);
     button(box.x + (box.w - bw) / 2, box.y + box.h - 72, bw, 48, copy.common.close, closeRank, "#4c4635");
-  }
-  function drawRankName(box) {
-    const copy = text();
-    ctx.fillStyle = "#3a2a1a";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.font = `20px ${FONT}`;
-    ctx.fillText(copy.leaderboard.prompt, box.x + box.w / 2, box.y + box.h * 0.28, box.w - 48);
-    const field = { x: box.x + 32, y: box.y + box.h * 0.36, w: box.w - 64, h: 52 };
-    ctx.fillStyle = "#fffaf3";
-    roundRect(ctx, field.x, field.y, field.w, field.h, 12);
-    ctx.fill();
-    ctx.strokeStyle = "#8a5a2c";
-    ctx.lineWidth = 2;
-    ctx.stroke();
-    ctx.fillStyle = rankDraft ? "#3a2a1a" : "#b3ad9b";
-    ctx.font = `22px ${FONT}`;
-    ctx.fillText(rankDraft || copy.leaderboard.prompt, field.x + field.w / 2, field.y + field.h / 2, field.w - 24);
-    hits.push({ ...field, onTap: showRankKeyboard });
-    const bw = Math.min(240, box.w - 48);
-    button(box.x + (box.w - bw) / 2, field.y + 76, bw, 48, copy.leaderboard.confirm, () => {
-      commitRankName(rankDraft);
-    }, "#3b9a36");
   }
   function drawRankList(box) {
     const copy = text();
@@ -4888,16 +5149,17 @@ if (g) {
     rankEntries.forEach((entry, index) => {
       const y2 = top + index * (rowH + 8);
       if (y2 + rowH > bottom) return;
-      const mine = entry.name === rankName;
+      const mine = !!rankPlayerId && entry.playerId === rankPlayerId;
       ctx.fillStyle = mine ? "rgba(59,154,54,0.18)" : "rgba(255,250,243,0.72)";
       roundRect(ctx, box.x + 20, y2, box.w - 40, rowH, 10);
       ctx.fill();
+      drawRankAvatar(entry.avatar, box.x + 56, y2 + 8, 32);
       ctx.fillStyle = "#3a2a1a";
       ctx.textAlign = "left";
       ctx.textBaseline = "middle";
       ctx.font = `18px ${FONT}`;
       ctx.fillText(`${index + 1}`, box.x + 32, y2 + rowH / 2);
-      ctx.fillText(entry.name, box.x + 64, y2 + rowH / 2, box.w * 0.34);
+      ctx.fillText(entry.name, box.x + 96, y2 + rowH / 2, box.w * 0.28);
       ctx.textAlign = "right";
       const progress2 = entry.round > 0 ? roundTitle(entry.round) : copy.leaderboard.unranked;
       ctx.font = `14px ${FONT}`;
@@ -4905,6 +5167,29 @@ if (g) {
       ctx.font = `16px ${FONT}`;
       ctx.fillText(fill(copy.leaderboard.points, { points: entry.points }), box.x + box.w - 32, y2 + 34, box.w * 0.42);
     });
+  }
+  function drawRankAvatar(url, x, y2, size) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(x + size / 2, y2 + size / 2, size / 2, 0, Math.PI * 2);
+    ctx.clip();
+    const image = rankAvatarImage(url);
+    if (image) paintImage(image, x, y2, size, size);
+    else {
+      ctx.fillStyle = "#d9c7ae";
+      ctx.fillRect(x, y2, size, size);
+    }
+    ctx.restore();
+  }
+  function rankAvatarImage(url) {
+    if (!url) return void 0;
+    let image = rankAvatars.get(url);
+    if (!image) {
+      image = wx.createImage();
+      image.src = url;
+      rankAvatars.set(url, image);
+    }
+    return image.width > 0 ? image : void 0;
   }
   function menuButton(label, icon, x, y2, w, h, fillColor, onTap) {
     button(x, y2, w, h, label, onTap, fillColor);
@@ -6393,7 +6678,7 @@ if (g) {
       run.totalPoints += total;
       run.stage = nextStage();
     });
-    if (rankName) rankEntries = publishScore(rankName, standing().round, standing().points).entries;
+    void syncStanding(standing());
     play("click");
   }
   function retryRound() {

@@ -29,6 +29,8 @@ export const en = {
     shop: "shop",
     close: "close",
     background: "scene",
+    musicOn: "Music",
+    musicOff: "Mute",
     paused: "paused",
     help: "Help",
     celebrate: "Celebrate!",
@@ -60,6 +62,9 @@ export const en = {
     empty: "No scores yet",
     unranked: "No clears yet",
     points: "{{points}} pts",
+    loading: "Waiting for your name and photo…",
+    uploading: "Sending your score…",
+    auth: "Allow name and photo",
   },
   material: {
     quartz: "quartz",

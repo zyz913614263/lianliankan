@@ -4,6 +4,8 @@
 /data/
 # 本地日志
 *.log
+# 微信 AppSecret，只留在本机
+wx.secret
 
 # 编辑器
 .idea/

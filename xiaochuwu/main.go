@@ -2,7 +2,7 @@
 //
 // 用法：
 //
-//	go run . -addr :8080 -data ./data
+//	go run . -addr :8888 -data ./data
 //	go build -o bin/leaderboard .
 package main
 
@@ -98,6 +98,7 @@ func run() error {
 		"mode", cfg.ScoreMode,
 		"writeAuth", cfg.WriteKey != "",
 		"readAuth", cfg.ReadKey != "",
+		"wechatAuth", cfg.WxSecret != "",
 	)
 
 	if err := httpServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {

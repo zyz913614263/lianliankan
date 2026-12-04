@@ -14,10 +14,10 @@ WORKDIR /app
 COPY --from=builder /out/leaderboard /app/leaderboard
 
 USER app
-EXPOSE 8080
+EXPOSE 8888
 ENV LB_DATA_DIR=/app/data
 
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s \
-  CMD wget -qO- http://127.0.0.1:8080/healthz >/dev/null || exit 1
+  CMD wget -qO- http://127.0.0.1:8888/healthz >/dev/null || exit 1
 
 ENTRYPOINT ["/app/leaderboard"]

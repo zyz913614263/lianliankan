@@ -6,7 +6,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 BIN=${BIN:-./bin/leaderboard}
-PORT=${PORT:-18080}
+PORT=${PORT:-18888}
 BASE="http://127.0.0.1:${PORT}"
 TMP_DATA=$(mktemp -d)
 PID=""

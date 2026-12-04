@@ -31,6 +31,8 @@ export const zh = {
     shop: "商店",
     close: "关闭",
     background: "背景",
+    musicOn: "音乐",
+    musicOff: "静音",
     paused: "已暂停",
     help: "帮助",
     celebrate: "庆祝！",
@@ -61,6 +63,9 @@ export const zh = {
     empty: "还没有成绩",
     unranked: "尚未通关",
     points: "{{points}} 分",
+    loading: "正在获取头像和昵称…",
+    uploading: "正在上报成绩…",
+    auth: "授权头像和昵称",
   },
   material: {
     quartz: "石英",

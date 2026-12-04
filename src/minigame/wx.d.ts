@@ -14,6 +14,8 @@ declare namespace WechatMinigame {
     volume: number
     currentTime: number
     play: () => void
+    pause: () => void
+    stop: () => void
     seek: (position: number) => void
     destroy: () => void
     onEnded: (cb: () => void) => void
@@ -94,6 +96,49 @@ interface Wx {
   getFileSystemManager: () => {
     readFileSync: (path: string, encoding: string) => string
   }
+  login?: (options: {
+    success: (res: { code?: string }) => void
+    fail?: () => void
+  }) => void
+  getSetting?: (options: {
+    success: (res: { authSetting?: Record<string, boolean> }) => void
+    fail?: (err?: { errMsg?: string }) => void
+  }) => void
+  getPrivacySetting?: (options: {
+    success: (res: { needAuthorization?: boolean; privacyContractName?: string }) => void
+    fail?: (err?: { errMsg?: string }) => void
+  }) => void
+  requirePrivacyAuthorize?: (options: {
+    success: () => void
+    fail?: (err?: { errMsg?: string }) => void
+  }) => void
+  getUserInfo?: (options: {
+    lang?: string
+    success: (res: { userInfo?: { nickName?: string; avatarUrl?: string } }) => void
+    fail?: (err?: { errMsg?: string }) => void
+  }) => void
+  createUserInfoButton?: (options: {
+    type: "text" | "image"
+    text?: string
+    style: Record<string, string | number>
+  }) => {
+    onTap: (
+      cb: (res: {
+        userInfo?: { nickName?: string; avatarUrl?: string }
+        errMsg?: string
+      }) => void,
+    ) => void
+    destroy: () => void
+    show?: () => void
+  }
+  request?: (options: {
+    url: string
+    method: "GET" | "POST"
+    data?: unknown
+    header?: Record<string, string>
+    success: (res: { statusCode: number; data: unknown }) => void
+    fail: (err: { errMsg?: string }) => void
+  }) => void
 }
 
 declare const wx: Wx

@@ -672,7 +672,7 @@ func sanitizeNickname(v, playerID string) string {
 const (
 	maxExtras      = 8
 	maxExtraKeyLen = 32
-	maxExtraValLen = 128
+	maxExtraValLen = 512
 )
 
 func sanitizeExtras(in map[string]string) (map[string]string, error) {

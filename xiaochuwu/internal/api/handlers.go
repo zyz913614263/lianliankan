@@ -39,15 +39,74 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+type sessionRequest struct {
+	Code      string `json:"code"`
+	Nickname  string `json:"nickname"`
+	AvatarURL string `json:"avatarUrl"`
+}
+
+// handleSession 用微信登录 code 换玩家令牌。成绩上报必须带这个令牌。
+func (s *Server) handleSession(w http.ResponseWriter, r *http.Request) {
+	if s.sessions == nil || s.tokens == nil {
+		s.fail(w, r, http.StatusServiceUnavailable, codeInternalError, "未配置微信登录")
+		return
+	}
+	var req sessionRequest
+	if err := decodeJSON(w, r, s.cfg.MaxBodyBytes, &req); err != nil {
+		s.fail(w, r, http.StatusBadRequest, codeBadRequest, err.Error())
+		return
+	}
+	if !s.limiter.Allow("session:"+clientIP(r), time.Now()) {
+		s.fail(w, r, http.StatusTooManyRequests, codeRateLimited, "登录过于频繁，请稍后再试")
+		return
+	}
+	openID, err := s.sessions.Code2Session(r.Context(), req.Code)
+	if err != nil {
+		s.fail(w, r, http.StatusUnauthorized, codeUnauthorized, err.Error())
+		return
+	}
+	nickname := trimRunes(req.Nickname, 32)
+	avatar := strings.TrimSpace(req.AvatarURL)
+	if len(avatar) > 512 || (avatar != "" && !strings.HasPrefix(avatar, "https://")) {
+		avatar = ""
+	}
+	token, err := s.tokens.Sign(openID, nickname, avatar)
+	if err != nil {
+		s.fail(w, r, http.StatusInternalServerError, codeInternalError, "签发令牌失败")
+		return
+	}
+	s.ok(w, r, map[string]any{
+		"token":     token,
+		"playerId":  openID,
+		"nickname":  nickname,
+		"avatarUrl": avatar,
+	})
+}
+
 // handleSubmit 上报成绩。
 func (s *Server) handleSubmit(w http.ResponseWriter, r *http.Request) {
-	if !s.checkWriteKey(w, r) {
+	claims, ok := s.authorizeSubmit(w, r)
+	if !ok {
 		return
 	}
 	var req model.SubmitRequest
 	if err := decodeJSON(w, r, s.cfg.MaxBodyBytes, &req); err != nil {
 		s.fail(w, r, http.StatusBadRequest, codeBadRequest, err.Error())
 		return
+	}
+	if claims.OpenID != "" {
+		req.PlayerID = claims.OpenID
+		if strings.TrimSpace(req.Nickname) == "" {
+			req.Nickname = claims.Nickname
+		}
+		if claims.Avatar != "" {
+			if req.Extras == nil {
+				req.Extras = map[string]string{}
+			}
+			if strings.TrimSpace(req.Extras["avatar"]) == "" {
+				req.Extras["avatar"] = claims.Avatar
+			}
+		}
 	}
 
 	gameID := strings.TrimSpace(req.GameID)
@@ -215,3 +274,34 @@ func intQuery(r *http.Request, key string, def, min, max int) (int, error) {
 type inputError struct{ msg string }
 
 func (e *inputError) Error() string { return e.msg }
+
+// authorizeSubmit 校验成绩上报身份。
+// 玩家请求必须带登录令牌；管理端仍可使用 X-Api-Key。
+// 两者都没配置时保持原有的开放上报，方便本地冒烟。
+func (s *Server) authorizeSubmit(w http.ResponseWriter, r *http.Request) (TokenClaims, bool) {
+	if raw := bearerToken(r.Header.Get("Authorization")); raw != "" {
+		claims, err := s.tokens.Verify(raw)
+		if err != nil {
+			s.fail(w, r, http.StatusUnauthorized, codeUnauthorized, err.Error())
+			return TokenClaims{}, false
+		}
+		return claims, true
+	}
+	if s.cfg.WxSecret != "" && s.cfg.WriteKey == "" {
+		s.fail(w, r, http.StatusUnauthorized, codeUnauthorized, "需要登录令牌")
+		return TokenClaims{}, false
+	}
+	if !s.checkWriteKey(w, r) {
+		return TokenClaims{}, false
+	}
+	return TokenClaims{}, true
+}
+
+func trimRunes(value string, limit int) string {
+	value = strings.TrimSpace(value)
+	runes := []rune(value)
+	if len(runes) > limit {
+		return string(runes[:limit])
+	}
+	return value
+}

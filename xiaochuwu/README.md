@@ -41,15 +41,15 @@
 要求 Go ≥ 1.24（使用 `net/http` 的方法路由与路径参数）。
 
 ```bash
-# 直接运行（监听 :8080，数据写入 ./data）
-go run . -addr :8080 -data ./data
+# 直接运行（监听 :8888，数据写入 ./data）
+go run . -addr :8888 -data ./data
 
 # 或者编译单文件
 make build          # 产物 bin/leaderboard
-./bin/leaderboard -addr :8080 -data ./data
+./bin/leaderboard -addr :8888 -data ./data
 ```
 
-打开 <http://localhost:8080/> 即可看到榜单页面；点开页面底部「调试：上报一条成绩」可以直接造数据。
+打开 <http://localhost:8888/> 即可看到榜单页面；点开页面底部「调试：上报一条成绩」可以直接造数据。
 
 一键验证全链路（编译 + 启动 + 上报 + 查询 + 结算 + 断言）：
 
@@ -63,7 +63,7 @@ make smoke
 
 | 参数 | 环境变量 | 默认值 | 说明 |
 |---|---|---|---|
-| `-addr` | `LB_ADDR` | `:8080` | 监听地址 |
+| `-addr` | `LB_ADDR` | `:8888` | 监听地址 |
 | `-data` | `LB_DATA_DIR` | `./data` | 数据目录（榜单与快照） |
 | `-write-key` | `LB_WRITE_KEY` | 空 | 写接口 API Key，空表示不校验 |
 | `-read-key` | `LB_READ_KEY` | 空 | 读接口 API Key，空表示公开 |
@@ -89,7 +89,7 @@ make smoke
 `POST /api/v1/scores`
 
 ```bash
-curl -X POST http://localhost:8080/api/v1/scores \
+curl -X POST http://localhost:8888/api/v1/scores \
   -H 'Content-Type: application/json' \
   -d '{
         "gameId": "demo",
@@ -139,7 +139,7 @@ curl -X POST http://localhost:8080/api/v1/scores \
 | `offset` | 0 | 偏移，支持翻页 |
 
 ```bash
-curl 'http://localhost:8080/api/v1/leaderboard?gameId=demo&board=daily&limit=3'
+curl 'http://localhost:8888/api/v1/leaderboard?gameId=demo&board=daily&limit=3'
 ```
 
 ```json
@@ -179,7 +179,7 @@ curl 'http://localhost:8080/api/v1/leaderboard?gameId=demo&board=daily&limit=3'
 `POST /api/v1/leaderboard/settle`（写接口，需鉴权）
 
 ```bash
-curl -X POST http://localhost:8080/api/v1/leaderboard/settle \
+curl -X POST http://localhost:8888/api/v1/leaderboard/settle \
   -H 'Content-Type: application/json' \
   -d '{"gameId":"demo","board":"daily","period":"20261203","topN":100,"note":"每日奖励"}'
 ```
@@ -191,8 +191,8 @@ curl -X POST http://localhost:8080/api/v1/leaderboard/settle \
 ### 5. 快照列表与详情
 
 ```bash
-curl 'http://localhost:8080/api/v1/snapshots?gameId=demo&board=daily&limit=20'
-curl 'http://localhost:8080/api/v1/snapshots/demo-daily-20261203-051107'
+curl 'http://localhost:8888/api/v1/snapshots?gameId=demo&board=daily&limit=20'
+curl 'http://localhost:8888/api/v1/snapshots/demo-daily-20261203-051107'
 ```
 
 ### 6. 其他
@@ -242,7 +242,7 @@ make bench
 
 ```bash
 docker build -t leaderboard:latest .
-docker run -p 8080:8080 -v $(pwd)/data:/app/data leaderboard:latest
+docker run -p 8888:8888 -v $(pwd)/data:/app/data leaderboard:latest
 ```
 
 生产建议：`-write-key` 必配（防止刷分），前置 Nginx/负载均衡透传 `X-Forwarded-For`，数据目录挂载到持久卷。
