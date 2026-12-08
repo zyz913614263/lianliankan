@@ -47,10 +47,8 @@ export const mountainsClass = recipe({
     inset: 0,
     backgroundPosition: "center",
     backgroundRepeat: "no-repeat",
-    maskImage:
-      "radial-gradient(ellipse min(700px, 60dvh) min(500px, 40dvh) at center, black, transparent 90%)",
+    backgroundSize: "cover",
     zIndex: 2,
-    mixBlendMode: "color-burn",
     pointerEvents: "none",
   },
   variants: {

@@ -14,7 +14,7 @@ export function Background(props: { num?: number } & ParentProps) {
     () => (Math.floor(Math.random() * 4) + 1) as Num,
   )
   const mountainsNum = createMemo(
-    () => (Math.floor(Math.random() * 4) + 1) as Num,
+    () => Math.floor(Math.random() * 6) as Num,
   )
 
   const filter = createMemo(() => pick(FILTERS))

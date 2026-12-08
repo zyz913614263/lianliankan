@@ -139,7 +139,7 @@ export default function RunGame() {
 
   const num = createMemo(() => {
     const rnd = new Rand(`${run.runId}-${run.round}`)
-    return Math.floor(rnd.next() * 4)
+    return Math.floor(rnd.next() * 6)
   })
 
   return (
