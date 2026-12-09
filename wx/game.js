@@ -5058,12 +5058,16 @@ if (g) {
   }
   function drawHome() {
     const box = sheet(420);
-    panel(box.x, box.y, box.w, box.h);
-    ctx.fillStyle = "#3a2a1a";
+    ctx.fillStyle = "#fffaf3";
+    ctx.strokeStyle = "rgba(58,42,26,0.45)";
+    ctx.lineWidth = 4;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.font = `48px ${FONT}`;
-    ctx.fillText("消除屋", box.x + box.w / 2, box.y + box.h * 0.16, box.w - 32);
+    const titleX = box.x + box.w / 2;
+    const titleY = box.y + box.h * 0.16;
+    ctx.strokeText("消除屋", titleX, titleY, box.w - 32);
+    ctx.fillText("消除屋", titleX, titleY, box.w - 32);
     const copy = text();
     const buttonH = Math.min(64, Math.max(44, box.h * 0.1));
     const buttonW = box.w - 48;
